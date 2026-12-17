@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="vi"><head><base target="_top"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{font:15px Arial,sans-serif;background:#f4f7fb;color:#182230;margin:0;padding:18px}
+main{max-width:1100px;margin:auto}.panel{background:#fff;border:1px solid #dce3ed;border-radius:12px;padding:16px;margin:0 0 14px;box-shadow:0 2px 8px #00000008}
+h1{font-size:23px;margin:0 0 8px}h2{font-size:17px;margin:0 0 12px}.muted{color:#64748b;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}label{display:block;font-size:13px;font-weight:600;margin-bottom:5px}
+select,input,textarea{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;background:white;font:inherit}
+textarea{min-height:65px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+button{border:0;border-radius:8px;padding:10px 16px;background:#155eef;color:white;font-weight:600;cursor:pointer}
+button.secondary{background:#e8eef7;color:#243247}button:disabled{opacity:.5;cursor:not-allowed}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;border-bottom:1px solid #e5eaf1;padding:9px 7px}th{color:#526174}
+.fiberlist{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.fiber{padding:7px 10px;border-radius:20px;background:#dcfce7;color:#166534;border:1px solid #86efac;cursor:pointer}
+.fiber.done{background:#fee2e2;color:#991b1b;border-color:#fca5a5}.fiber.selected{outline:2px solid #2563eb}
+.metric{display:grid;grid-template-columns:1.4fr 1fr .6fr auto;gap:8px;margin:7px 0}
+.metric button{padding:5px 10px;background:#fee2e2;color:#991b1b}
+.status{padding:8px 10px;border-radius:8px;background:#f1f5f9;margin-top:8px}
+.delta-up{color:#b45309;font-weight:bold}.delta-down{color:#047857;font-weight:bold}
+@media(max-width:760px){.grid{grid-template-columns:1fr 1fr}.metric{grid-template-columns:1fr 1fr}.metric button{grid-column:2}}
+@media(max-width:480px){body{padding:9px}.grid{grid-template-columns:1fr}}
+</style></head><body><main>
+<div class="panel"><h1>QUẢN LÝ ĐO KIỂM CÁP QUANG</h1><div class="muted" id="userLine">Đang tải...</div>
+<div class="muted">Xanh: chưa có lần đo · Đỏ: đã có lần đo (không phải đánh giá chất lượng).</div></div>
+<div class="panel"><h2>1. Chọn sợi cần đo</h2>
+<div class="grid">
+<div><label>Trạm quản lý</label><select id="station"><option value="">-- Chọn trạm --</option></select></div>
+<div><label>Link</label><select id="link" disabled><option value="">-- Chọn Link --</option></select></div>
+<div><label>Loại cáp</label><select id="type" disabled><option value="">-- Chọn loại cáp --</option></select></div>
+<div><label>Sợi</label><select id="fiber" disabled><option value="">-- Chọn sợi --</option></select></div>
+</div><div id="fiberList" class="fiberlist"></div><div id="masterInfo" class="status muted">Chọn đủ 4 cấp để xem thông tin sợi.</div></div>
+<div class="panel"><h2>2. Kết quả đo gần nhất của chính sợi này</h2><div id="latest" class="muted">Chưa chọn sợi.</div></div>
+<div class="panel"><h2>3. Nhập lần đo mới</h2>
+<div class="muted">Nhập tên thông số, giá trị và đơn vị theo thiết bị thực tế. Hệ thống tự so sánh với lần đo gần nhất.</div>
+<div id="metrics"></div><div class="actions"><button class="secondary" onclick="addMetric()">+ Thêm thông số</button></div>
+<div style="margin-top:12px"><label>Ghi chú</label><textarea id="note" placeholder="Ghi chú lần đo (nếu có)"></textarea></div>
+<div class="actions"><button id="saveBtn" onclick="save()" disabled>Lưu kết quả đo</button><button class="secondary" onclick="loadHistory()">Xem lịch sử</button></div><div id="message" class="status muted"></div></div>
+<div class="panel"><h2>4. Lịch sử đo của sợi</h2><div id="history" class="muted">Chưa chọn sợi.</div></div>
+</main>
+<script>
+let init=null, fibers=[], selected=null, latest=null;
+const $=id=>document.getElementById(id);
+function call(fn,arg,ok){google.script.run.withSuccessHandler(ok).withFailureHandler(e=>msg(e.message||e))[fn](arg)}
+function msg(s){$('message').textContent=s}
+function opts(el,arr,placeholder){el.innerHTML='';let o=document.createElement('option');o.value='';o.textContent=placeholder;el.appendChild(o);arr.forEach(v=>{let x=document.createElement('option');x.value=v;x.textContent=v;el.appendChild(x)})}
+function filter(){return {station:$('station').value,link:$('link').value,type:$('type').value,fiber:$('fiber').value}}
+function key(){return selected?selected.key:''}
+function boot(){call('getInitData',null,d=>{init=d;$('userLine').textContent=`Tài khoản: ${d.user.email||'(không xác định)'} · Quyền: ${d.user.role} · Danh mục: ${d.totalFibers} dòng`;opts($('station'),d.stations,'-- Chọn trạm --');$('saveBtn').disabled=!['ADMIN','MANAGER','TECH'].includes(d.user.role);});}
+$('station').onchange=()=>{opts($('link'),[],'-- Chọn Link --');opts($('type'),[],'-- Chọn loại cáp --');opts($('fiber'),[],'-- Chọn sợi --');$('link').disabled=!$('station').value;$('type').disabled=true;$('fiber').disabled=true;selected=null;renderFibers([]);resetPanels();if($('station').value)call('getOptions',{station:$('station').value},d=>opts($('link'),d.links,'-- Chọn Link --'));};
+$('link').onchange=()=>{opts($('type'),[],'-- Chọn loại cáp --');opts($('fiber'),[],'-- Chọn sợi --');$('type').disabled=!$('link').value;$('fiber').disabled=true;selected=null;resetPanels();if($('link').value)call('getOptions',filter(),d=>opts($('type'),d.types,'-- Chọn loại cáp --'));};
+$('type').onchange=()=>{opts($('fiber'),[],'-- Chọn sợi --');$('fiber').disabled=!$('type').value;selected=null;resetPanels();if($('type').value)call('getOptions',filter(),d=>{fibers=d.fibers;opts($('fiber'),fibers.map(x=>x.fiber),'-- Chọn sợi --');renderFibers(fibers);});};
+$('fiber').onchange=()=>selectFiber(fibers.find(x=>x.fiber===$('fiber').value));
+function renderFibers(arr){$('fiberList').innerHTML='';arr.forEach(f=>{let b=document.createElement('button');b.className='fiber '+(init&&init.measuredKeys.includes(f.key)?'done':'');b.textContent=f.fiber;b.onclick=()=>{$('fiber').value=f.fiber;selectFiber(f)};$('fiberList').appendChild(b)})}
+function selectFiber(f){if(!f)return;selected=f;document.querySelectorAll('.fiber').forEach(b=>b.classList.toggle('selected',b.textContent===f.fiber));$('masterInfo').textContent=`ID: ${f.id||'—'} | Tình trạng mặc định: ${f.state||'—'} | Kết nối: ${f.connect||'—'} | Chuẩn: ${f.standard||'—'} | Chiều dài: ${f.length||'—'} | Ghi chú: ${f.note||'—'}`;$('saveBtn').disabled=!['ADMIN','MANAGER','TECH'].includes(init.user.role);call('getLatest',filter(),d=>{latest=d;renderLatest(d)});loadHistory();}
+function resetPanels(){$('latest').textContent='Chưa chọn sợi.';$('history').textContent='Chưa chọn sợi.';$('masterInfo').textContent='Chọn đủ 4 cấp để xem thông tin sợi.'}
+function renderLatest(d){if(!d){$('latest').textContent='Chưa có dữ liệu đo trước đó.';return}
+$('latest').innerHTML=`<div><b>${new Date(d.time).toLocaleString('vi-VN')}</b> · ${esc(d.email||'')}</div>${metricTable(d.metrics)}`;}
+function metricTable(ms){if(!ms||!ms.length)return '<div class="muted">Không có thông số.</div>';return '<table><tr><th>Thông số</th><th>Giá trị</th><th>Đơn vị</th></tr>'+ms.map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(m.value)}</td><td>${esc(m.unit)}</td></tr>`).join('')+'</table>'}
+function addMetric(name='',value='',unit=''){let d=document.createElement('div');d.className='metric';d.innerHTML=`<input placeholder="Tên thông số" value="${esc(name)}"><input placeholder="Giá trị" value="${esc(value)}"><input placeholder="Đơn vị" value="${esc(unit)}"><button type="button">Xóa</button>`;d.querySelector('button').onclick=()=>d.remove();$('metrics').appendChild(d)}
+function getMetrics(){return [...$('metrics').children].map(d=>{let a=d.querySelectorAll('input');return {name:a[0].value,value:a[1].value,unit:a[2].value}}).filter(x=>x.name.trim()&&x.value.trim())}
+function compare(newM,oldM){if(!oldM)return '<div class="muted">Chưa có lần đo trước để so sánh.</div>';let old={};oldM.forEach(x=>old[x.name]=x);return '<table><tr><th>Thông số</th><th>Lần trước</th><th>Lần mới</th><th>Chênh lệch</th></tr>'+newM.map(n=>{let o=old[n.name];if(!o)return `<tr><td>${esc(n.name)}</td><td>—</td><td>${esc(n.value)} ${esc(n.unit)}</td><td>Chưa có dữ liệu đối chiếu</td></tr>`;let a=Number(String(o.value).replace(',','.')),b=Number(String(n.value).replace(',','.'));let diff=Number.isFinite(a)&&Number.isFinite(b)?b-a:null;let s=diff===null?'Không tính được':(diff>0?'+':'')+diff.toFixed(3)+' '+n.unit;return `<tr><td>${esc(n.name)}</td><td>${esc(o.value)} ${esc(o.unit)}</td><td>${esc(n.value)} ${esc(n.unit)}</td><td class="${diff>0?'delta-up':diff<0?'delta-down':''}">${esc(s)}</td></tr>`}).join('')+'</table>'}
+function save(){if(!selected){msg('Hãy chọn sợi trước.');return}let metrics=getMetrics();if(!metrics.length){msg('Nhập ít nhất một thông số.');return}
+const previous=latest;$('saveBtn').disabled=true;call('saveMeasurement',{...filter(),metrics,note:$('note').value},r=>{msg('Đã lưu lần đo.');$('note').value='';$('metrics').innerHTML='';addMetric();call('getLatest',filter(),d=>{latest=d;renderLatest(d);$('latest').insertAdjacentHTML('beforeend',compare(metrics,previous&&previous.metrics));});call('getInitData',null,d=>{init=d;renderFibers(fibers)});loadHistory();$('saveBtn').disabled=false;});}
+function loadHistory(){if(!selected)return;call('getHistory',filter(),rows=>{$('history').innerHTML=rows.length?rows.map(r=>`<div class="status"><b>${new Date(r.time).toLocaleString('vi-VN')}</b> · ${esc(r.email||'')} ${metricTable(r.metrics)}</div>`).join(''):'Chưa có lịch sử đo.';});}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+addMetric();boot();
+</script></body></html>
