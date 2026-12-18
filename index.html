@@ -1,5 +1,48 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quản lý đo kiểm cáp quang</title>
+  <style>
+    body { font: 15px Arial, sans-serif; background: #f4f7fb; color: #182230; margin: 0; padding: 18px; }
+    main { max-width: 960px; margin: auto; background: #fff; border: 1px solid #dce3ed; border-radius: 12px; padding: 18px; }
+    .row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
+    select, input, button { width: 100%; padding: 9px; border-radius: 8px; border: 1px solid #cbd5e1; font: inherit; }
+    button { background: #155eef; color: #fff; border: 0; font-weight: 600; cursor: pointer; }
+    #msg { margin-top: 12px; padding: 10px; border-radius: 8px; background: #f1f5f9; font-size: 13px; }
+    @media(max-width:720px){ .row { grid-template-columns: 1fr 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <h2>QUẢN LÝ ĐO KIỂM CÁP QUANG</h2>
+  <div id="userLine">Đang kết nối...</div>
+  <div class="row">
+    <select id="station"><option value="">-- Trạm quản lý --</option></select>
+    <select id="type" disabled><option value="">-- Loại cáp --</option></select>
+    <select id="link" disabled><option value="">-- Link --</option></select>
+    <select id="fiber" disabled><option value="">-- Sợi --</option></select>
+  </div>
+  <div class="row">
+    <input id="measureValue" placeholder="Giá trị đo (vd: 25.6)">
+    <input id="note" placeholder="Ghi chú">
+    <button id="saveBtn" onclick="save()">Lưu kết quả đo</button>
+    <button type="button" onclick="resetUserEmail()">Đổi email</button>
+  </div>
+  <div id="msg">Sẵn sàng.</div>
+</main>
+<script>
 const API_URL = 'https://script.google.com/macros/s/AKfycbyEC40Tj7PioXB9N7KJiHOUhFlJvRZIzfgSK07sIn4v0Q50gTUYFYHPhOi7fFIcsu-yPA/exec';
 let promptLocked = false;
+const $ = id => document.getElementById(id);
+
+function msg(s, isErr = false) {
+  const el = $('msg');
+  el.style.background = isErr ? '#fef2f2' : '#f0fdf4';
+  el.style.color = isErr ? '#991b1b' : '#166534';
+  el.textContent = s;
+}
 
 function getUserEmail_(allowPrompt = true) {
   let email = (localStorage.getItem('fiber_user_email') || '').trim();
@@ -24,7 +67,6 @@ function resetUserEmail() {
 function call(fn, arg, ok, onErr) {
   const allowPrompt = fn === 'saveMeasurement' || fn === 'extractMeasurementFromImage';
   const userEmail = getUserEmail_(allowPrompt);
-
   fetch(API_URL, {
     method: 'POST',
     redirect: 'follow',
@@ -33,11 +75,8 @@ function call(fn, arg, ok, onErr) {
   })
     .then(async r => {
       const text = await r.text();
-      try {
-        return JSON.parse(text);
-      } catch (_) {
-        throw new Error('Phản hồi không phải JSON (kiểm tra quyền Anyone & doPost): ' + text.slice(0, 120));
-      }
+      try { return JSON.parse(text); }
+      catch (_) { throw new Error('Phản hồi không phải JSON: ' + text.slice(0, 120)); }
     })
     .then(res => {
       if (!res.ok) throw new Error(res.error || 'Lỗi API');
@@ -49,3 +88,55 @@ function call(fn, arg, ok, onErr) {
       if (onErr) onErr(m);
     });
 }
+
+function fillSelect(el, arr, ph) {
+  el.innerHTML = `<option value="">${ph}</option>` + arr.map(v => `<option value="${v}">${v}</option>`).join('');
+}
+
+call('getInitData', null, d => {
+  if (!d.success) return msg(d.error || 'Lỗi khởi tạo', true);
+  $('userLine').textContent = `Bảng nguồn: ${d.sheetName} · Ghi vào: ${d.targetSheet} (${d.totalFibers} sợi)`;
+  fillSelect($('station'), d.stations, '-- Trạm quản lý --');
+});
+
+$('station').onchange = () => {
+  $('type').disabled = !$('station').value;
+  $('link').disabled = true;
+  $('fiber').disabled = true;
+  if (!$('station').value) return;
+  call('getOptions', { station: $('station').value }, d => fillSelect($('type'), d.types, '-- Loại cáp --'));
+};
+
+$('type').onchange = () => {
+  $('link').disabled = !$('type').value;
+  $('fiber').disabled = true;
+  if (!$('type').value) return;
+  call('getOptions', { station: $('station').value, type: $('type').value }, d => fillSelect($('link'), d.links, '-- Link --'));
+};
+
+$('link').onchange = () => {
+  $('fiber').disabled = !$('link').value;
+  if (!$('link').value) return;
+  call('getOptions', { station: $('station').value, type: $('type').value, link: $('link').value }, d => {
+    fillSelect($('fiber'), d.fibers.map(x => x.fiber), '-- Sợi --');
+  });
+};
+
+function save() {
+  const payload = {
+    station: $('station').value,
+    type: $('type').value,
+    link: $('link').value,
+    fiber: $('fiber').value,
+    reason: 'Đo bảo dưỡng',
+    note: $('note').value,
+    metrics: [{ name: 'Giá trị đo', value: $('measureValue').value.trim(), unit: '' }]
+  };
+  call('saveMeasurement', payload, r => {
+    msg(r.updated ? 'Đã ghi đè bản ghi trong ĐO CÁP.' : 'Đã lưu bản ghi mới vào ĐO CÁP.');
+    $('measureValue').value = '';
+  });
+}
+</script>
+</body>
+</html>
