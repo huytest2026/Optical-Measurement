@@ -7,18 +7,21 @@
   <style>
     * { box-sizing: border-box; }
     body { font: 15px Arial, sans-serif; background: #f4f7fb; color: #182230; margin: 0; padding: 18px; }
-    main { max-width: 1100px; margin: auto; }
+    main { max-width: 1120px; margin: auto; }
     .panel { background: #fff; border: 1px solid #dce3ed; border-radius: 12px; padding: 18px; margin: 0 0 16px; box-shadow: 0 2px 8px #00000008; }
     h1 { font-size: 22px; margin: 0 0 8px; color: #0f172a; }
     h2 { font-size: 16px; margin: 0 0 12px; color: #1e293b; border-left: 4px solid #155eef; padding-left: 8px; }
     .muted { color: #64748b; font-size: 13px; margin-bottom: 6px; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
     .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .stats-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
     .input-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
     .label-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
     .label-row label { margin-bottom: 0; }
     .mini-btn { padding: 4px 8px; font-size: 12px; border-radius: 6px; }
     label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #334155; }
-    select, input, textarea { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; font: inherit; outline: none; }
+    select, input, textarea { width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; font: inherit; outline: none; }
+    select[multiple] { min-height: 105px; }
     select:focus, input:focus, textarea:focus { border-color: #155eef; box-shadow: 0 0 0 3px rgba(21, 94, 239, 0.15); }
     select option.measured-today { text-decoration: line-through; color: #991b1b; }
     textarea { min-height: 65px; resize: vertical; }
@@ -31,9 +34,11 @@
     button:hover { background: #114ec4; }
     button.secondary { background: #e8eef7; color: #1e3a8a; }
     button.secondary:hover { background: #dbeafe; }
+    button.danger { background: #fee2e2; color: #991b1b; }
+    button.danger:hover { background: #fecaca; }
     button:disabled { opacity: .5; cursor: not-allowed; background: #cbd5e1; color: #64748b; }
     table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
-    th, td { text-align: left; border-bottom: 1px solid #e2e8f0; padding: 10px 8px; }
+    th, td { text-align: left; border-bottom: 1px solid #e2e8f0; padding: 9px 8px; vertical-align: middle; }
     th { color: #475569; background: #f8fafc; font-weight: 600; }
     .fiberlist { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; max-height: 180px; overflow-y: auto; padding: 4px; border: 1px dashed #cbd5e1; border-radius: 8px; }
     .fiber { padding: 6px 12px; border-radius: 6px; background: #dcfce7; color: #166534; border: 1px solid #86efac; cursor: pointer; font-weight: 500; font-size: 13px; }
@@ -45,10 +50,12 @@
     .status-success { background: #f0fdf4; color: #166534; border-left: 4px solid #22c55e; }
     .delta-up { color: #b45309; font-weight: bold; }
     .delta-down { color: #047857; font-weight: bold; }
+    .inline-edit { padding: 6px 8px; font-size: 13px; }
     .loading-spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; margin-right: 6px; vertical-align: middle; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    @media(max-width:760px){ .grid, .input-grid { grid-template-columns: 1fr 1fr; } }
-    @media(max-width:480px){ body { padding: 8px; } .grid, .input-grid { grid-template-columns: 1fr; } }
+    @media(max-width:900px){ .stats-grid { grid-template-columns: 1fr 1fr; } }
+    @media(max-width:760px){ .grid, .input-grid, .stats-grid { grid-template-columns: 1fr 1fr; } }
+    @media(max-width:480px){ body { padding: 8px; } .grid, .input-grid, .stats-grid { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -63,90 +70,155 @@
     </div>
   </div>
 
-  <div class="panel">
-    <h2>1. Chọn sợi cần đo</h2>
-    <div class="grid">
-      <div>
-        <div class="label-row">
-          <label for="station">Trạm quản lý</label>
-          <button type="button" id="gpsBtn" class="secondary mini-btn" onclick="detectStationByGps()">GPS</button>
-        </div>
-        <select id="station"><option value="">-- Đang tải... --</option></select>
-      </div>
-      <div>
-        <label for="type">Loại cáp (Tuyến cáp)</label>
-        <select id="type" disabled><option value="">-- Chọn loại cáp --</option></select>
-      </div>
-      <div>
-        <label for="link">Link</label>
-        <select id="link" disabled><option value="">-- Chọn Link --</option></select>
-      </div>
-      <div>
-        <label for="fiber">Sợi</label>
-        <select id="fiber" disabled><option value="">-- Chọn sợi --</option></select>
-      </div>
-    </div>
-    <div id="fiberList" class="fiberlist" style="display: none;"></div>
-    <div id="masterInfo" class="status muted">Vui lòng chọn Trạm &rarr; Tuyến cáp &rarr; Link để xem danh sách sợi.</div>
+  <div class="tabs">
+    <button type="button" id="tabBtnMeasure" onclick="switchTab('measure')">Đo kiểm &amp; Danh sách tạm</button>
+    <button type="button" id="tabBtnStats" class="secondary" onclick="switchTab('stats')">Thống kê đo bảo dưỡng</button>
   </div>
 
-  <div class="panel">
-    <h2>2. Kết quả đo gần nhất của sợi đã chọn</h2>
-    <div id="latest" class="muted">Chưa chọn sợi.</div>
+  <div id="tabMeasure">
+    <div class="panel">
+      <h2>1. Chọn sợi cần đo</h2>
+      <div class="grid">
+        <div>
+          <div class="label-row">
+            <label for="station">Trạm quản lý</label>
+            <button type="button" id="gpsBtn" class="secondary mini-btn" onclick="detectStationByGps()">GPS</button>
+          </div>
+          <select id="station"><option value="">-- Đang tải... --</option></select>
+        </div>
+        <div>
+          <label for="type">Loại cáp (Tuyến cáp)</label>
+          <select id="type" disabled><option value="">-- Chọn loại cáp --</option></select>
+        </div>
+        <div>
+          <label for="link">Link</label>
+          <select id="link" disabled><option value="">-- Chọn Link --</option></select>
+        </div>
+        <div>
+          <label for="fiber">Sợi</label>
+          <select id="fiber" disabled><option value="">-- Chọn sợi --</option></select>
+        </div>
+      </div>
+      <div id="fiberList" class="fiberlist" style="display: none;"></div>
+      <div id="masterInfo" class="status muted">Vui lòng chọn Trạm &rarr; Tuyến cáp &rarr; Link để xem danh sách sợi.</div>
+    </div>
+
+    <div class="panel">
+      <h2>2. Kết quả đo gần nhất của sợi đã chọn</h2>
+      <div id="latest" class="muted">Chưa chọn sợi.</div>
+    </div>
+
+    <div class="panel">
+      <h2>3. Nhập lần đo mới</h2>
+      <div class="input-grid">
+        <div>
+          <label for="measureValue">Giá trị đo (nhập tay hoặc AI đọc từ ảnh)</label>
+          <div class="value-row">
+            <input id="measureValue" type="text" placeholder="Nhập giá trị (ví dụ: 25.6)">
+            <button type="button" class="secondary" onclick="$('cameraInput').click()">Chụp / Tải ảnh</button>
+          </div>
+          <input id="cameraInput" type="file" accept="image/*" capture="environment" style="display:none" onchange="handlePhoto(event)">
+        </div>
+        <div>
+          <label for="measureDate">Ngày giờ đo</label>
+          <input id="measureDate" type="datetime-local">
+        </div>
+        <div>
+          <label for="reason">Lý do đo</label>
+          <select id="reason">
+            <option value="Đo bảo dưỡng" selected>Đo bảo dưỡng</option>
+            <option value="Đo sau xử lý chất lượng">Đo sau xử lý chất lượng</option>
+            <option value="Đo chuyển trả thông tin">Đo chuyển trả thông tin</option>
+          </select>
+        </div>
+      </div>
+      <div class="ocr-box">
+        <img id="previewImg" class="preview-img" alt="Ảnh kết quả đo">
+        <button type="button" id="ocrBtn" class="secondary" onclick="runOcr()" disabled>AI đọc giá trị</button>
+        <span id="ocrStatus" class="muted" style="margin:0;"></span>
+      </div>
+      <div style="margin-top:12px">
+        <label>Ghi chú lần đo</label>
+        <textarea id="note" placeholder="Ghi chú thêm về lần đo (nếu có)..."></textarea>
+      </div>
+      <div class="actions">
+        <button type="button" id="addTempBtn" onclick="addToTempList()">Thêm vào danh sách tạm</button>
+        <button type="button" id="saveBtn" class="secondary" onclick="save()" disabled>Lưu ngay 1 sợi</button>
+        <button type="button" class="secondary" onclick="loadHistory()">Xem lịch sử</button>
+        <button type="button" class="secondary" onclick="resetUserEmail()">Đổi email</button>
+      </div>
+      <div id="message" class="status muted" style="display: none;"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Danh sách tạm chờ lưu (<span id="tempCount">0</span> sợi)</h2>
+      <div class="muted">Bạn có thể chỉnh sửa trực tiếp giá trị, thời gian, lý do, ghi chú trước khi bấm <b>Lưu tất cả vào ĐO CÁP</b>.</div>
+      <div id="tempListBox" style="overflow-x:auto;"></div>
+      <div class="actions">
+        <button type="button" id="saveAllTempBtn" onclick="saveAllTemp()" disabled>Lưu tất cả vào ĐO CÁP</button>
+        <button type="button" class="danger" id="clearTempBtn" onclick="clearTempList()" disabled>Xóa danh sách tạm</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>4. Lịch sử đo của sợi</h2>
+      <div id="history" class="muted">Chưa chọn sợi.</div>
+    </div>
   </div>
 
-  <div class="panel">
-    <h2>3. Nhập lần đo mới</h2>
-    <div class="input-grid">
+  <section id="tabStats" class="panel" style="display:none;">
+    <h2>Thống kê đo bảo dưỡng &amp; Xuất báo cáo Excel</h2>
+    <div class="stats-grid">
       <div>
-        <label for="measureValue">Giá trị đo (nhập tay hoặc AI đọc từ ảnh)</label>
-        <div class="value-row">
-          <input id="measureValue" type="text" placeholder="Nhập giá trị (ví dụ: 25.6)">
-          <button type="button" class="secondary" onclick="$('cameraInput').click()">Chụp / Tải ảnh</button>
-        </div>
-        <input id="cameraInput" type="file" accept="image/*" capture="environment" style="display:none" onchange="handlePhoto(event)">
+        <label for="stFrom">Từ ngày</label>
+        <input id="stFrom" type="date">
       </div>
       <div>
-        <label for="measureDate">Ngày giờ đo</label>
-        <input id="measureDate" type="datetime-local">
+        <label for="stTo">Đến ngày</label>
+        <input id="stTo" type="date">
       </div>
       <div>
-        <label for="reason">Lý do đo</label>
-        <select id="reason">
-          <option value="Đo bảo dưỡng" selected>Đo bảo dưỡng</option>
-          <option value="Đo sau xử lý chất lượng">Đo sau xử lý chất lượng</option>
-          <option value="Đo chuyển trả thông tin">Đo chuyển trả thông tin</option>
-        </select>
+        <label for="stStation">Trạm quản lý (1 hoặc nhiều)</label>
+        <select id="stStation" multiple size="4" onchange="onStatsFilterChange()"></select>
       </div>
-    </div>
-    <div class="ocr-box">
-      <img id="previewImg" class="preview-img" alt="Ảnh kết quả đo">
-      <button type="button" id="ocrBtn" class="secondary" onclick="runOcr()" disabled>AI đọc giá trị</button>
-      <span id="ocrStatus" class="muted" style="margin:0;"></span>
-    </div>
-    <div style="margin-top:12px">
-      <label>Ghi chú lần đo</label>
-      <textarea id="note" placeholder="Ghi chú thêm về lần đo (nếu có)..."></textarea>
+      <div>
+        <label for="stType">Loại cáp (Tuyến cáp)</label>
+        <select id="stType" multiple size="4" onchange="onStatsFilterChange()"></select>
+      </div>
+      <div>
+        <label for="stLink">Link</label>
+        <select id="stLink" multiple size="4"></select>
+      </div>
     </div>
     <div class="actions">
-      <button id="saveBtn" onclick="save()" disabled>Lưu kết quả đo</button>
-      <button class="secondary" onclick="loadHistory()">Xem lịch sử</button>
-      <button type="button" class="secondary" onclick="resetUserEmail()">Đổi email</button>
+      <button type="button" onclick="runStats()">Xem thống kê</button>
+      <button type="button" class="secondary" onclick="clearStatsFilter()">Xóa bộ lọc</button>
+      <button type="button" id="exportExcelBtn" onclick="exportStatsExcel()" disabled>Xuất Excel (.xlsx)</button>
     </div>
-    <div id="message" class="status muted" style="display: none;"></div>
-  </div>
-
-  <div class="panel">
-    <h2>4. Lịch sử đo của sợi</h2>
-    <div id="history" class="muted">Chưa chọn sợi.</div>
-  </div>
+    <div id="statsSummary" class="status muted" style="margin-top:12px;">Chọn điều kiện (hoặc để trống để xem toàn bộ) rồi bấm <b>Xem thống kê</b>.</div>
+    <div id="statsTable" style="overflow-x:auto;margin-top:8px;"></div>
+  </section>
 </main>
 
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script>
 const API_URL = 'https://script.google.com/macros/s/AKfycbyEC40Tj7PioXB9N7KJiHOUhFlJvRZIzfgSK07sIn4v0Q50gTUYFYHPhOi7fFIcsu-yPA/exec';
+const TEMP_STORAGE_KEY = 'fiber_temp_measurements_v1';
 let init = null, fibers = [], selected = null, latest = null, photoPayload = null, promptLocked = false;
+let tempItems = loadTempItems_(), editingTempId = null, lastStatsRows = [];
 const METRIC_NAME = 'Giá trị đo';
 const $ = id => document.getElementById(id);
+
+function loadTempItems_() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TEMP_STORAGE_KEY) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch (_) { return []; }
+}
+
+function saveTempStorage_() {
+  localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(tempItems));
+}
 
 function nowLocalInputValue_() {
   const d = new Date();
@@ -155,6 +227,15 @@ function nowLocalInputValue_() {
 }
 function setDefaultMeasureDate() { $('measureDate').value = nowLocalInputValue_(); }
 function isMeasuredToday_(key) { return Boolean(init && Array.isArray(init.measuredTodayKeys) && init.measuredTodayKeys.includes(key)); }
+
+function switchTab(tab) {
+  const isStats = tab === 'stats';
+  $('tabMeasure').style.display = isStats ? 'none' : 'block';
+  $('tabStats').style.display = isStats ? 'block' : 'none';
+  $('tabBtnMeasure').className = isStats ? 'secondary' : '';
+  $('tabBtnStats').className = isStats ? '' : 'secondary';
+  if (isStats) initStatsFilters();
+}
 
 function getUserEmail_(allowPrompt = true) {
   let email = (localStorage.getItem('fiber_user_email') || '').trim();
@@ -174,7 +255,7 @@ function resetUserEmail() {
 }
 
 function call(fn, arg, ok, onErr) {
-  const allowPrompt = fn === 'saveMeasurement' || fn === 'extractMeasurementFromImage';
+  const allowPrompt = fn === 'saveMeasurement' || fn === 'saveMeasurementsBatch' || fn === 'extractMeasurementFromImage';
   const userEmail = getUserEmail_(allowPrompt);
   fetch(API_URL, {
     method: 'POST',
@@ -266,6 +347,7 @@ function detectStationByGps(silentIfDenied = false) {
 
 function boot() {
   setDefaultMeasureDate();
+  renderTempList();
   call('getInitData', null, d => {
     if (!d.success) { $('userLine').innerHTML = `<span style="color:#ef4444;font-weight:bold;">Lỗi kết nối sheet: ${d.error}</span>`; return; }
     init = d;
@@ -368,6 +450,153 @@ function compare(newVal, oldM) {
   return `<table style="margin-top:12px;"><tr><th>Lần trước</th><th>Lần mới</th><th>Chênh lệch</th></tr><tr><td>${esc(oldVal)}</td><td>${esc(newVal)}</td><td class="${diff > 0 ? 'delta-up' : diff < 0 ? 'delta-down' : ''}">${esc(s)}</td></tr></table>`;
 }
 
+function clearFormInputs_() {
+  $('measureValue').value = '';
+  $('note').value = '';
+  $('reason').value = 'Đo bảo dưỡng';
+  $('cameraInput').value = '';
+  $('previewImg').style.display = 'none';
+  $('ocrBtn').disabled = true;
+  $('ocrStatus').textContent = '';
+  photoPayload = null;
+  setDefaultMeasureDate();
+}
+
+function addToTempList() {
+  const f = filter();
+  if (!f.station || !f.type || !f.link || !f.fiber) return msg('Hãy chọn đủ Trạm, Loại cáp, Link và Sợi.', true);
+  const val = $('measureValue').value.trim();
+  if (!val) return msg('Vui lòng nhập hoặc đọc giá trị đo.', true);
+  const item = {
+    tempId: 'tmp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+    station: f.station,
+    type: f.type,
+    link: f.link,
+    fiber: f.fiber,
+    value: val,
+    measuredAt: $('measureDate').value || nowLocalInputValue_(),
+    reason: $('reason').value || 'Đo bảo dưỡng',
+    note: $('note').value || ''
+  };
+  tempItems.push(item);
+  saveTempStorage_();
+  renderTempList();
+  clearFormInputs_();
+  msg(`Đã thêm sợi ${item.fiber} (${item.value}) vào danh sách tạm.`);
+}
+
+function renderTempList() {
+  $('tempCount').textContent = String(tempItems.length);
+  $('saveAllTempBtn').disabled = tempItems.length === 0;
+  $('clearTempBtn').disabled = tempItems.length === 0;
+  if (!tempItems.length) {
+    $('tempListBox').innerHTML = '<div class="muted" style="padding:8px 0;">Chưa có sợi nào trong danh sách tạm.</div>';
+    return;
+  }
+  const reasons = ['Đo bảo dưỡng', 'Đo sau xử lý chất lượng', 'Đo chuyển trả thông tin'];
+  $('tempListBox').innerHTML =
+    '<table><tr><th>#</th><th>Trạm</th><th>Loại cáp</th><th>Link</th><th>Sợi</th><th>Giá trị đo</th><th>Ngày giờ đo</th><th>Lý do đo</th><th>Ghi chú</th><th>Thao tác</th></tr>' +
+    tempItems.map((it, idx) => {
+      if (editingTempId === it.tempId) {
+        return `<tr>
+          <td>${idx + 1}</td>
+          <td>${esc(it.station)}</td>
+          <td>${esc(it.type)}</td>
+          <td>${esc(it.link)}</td>
+          <td><b>${esc(it.fiber)}</b></td>
+          <td><input id="ed_val_${it.tempId}" class="inline-edit" value="${esc(it.value)}"></td>
+          <td><input id="ed_dt_${it.tempId}" class="inline-edit" type="datetime-local" value="${esc(it.measuredAt)}"></td>
+          <td><select id="ed_rs_${it.tempId}" class="inline-edit">${reasons.map(r => `<option value="${esc(r)}" ${r === it.reason ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></td>
+          <td><input id="ed_nt_${it.tempId}" class="inline-edit" value="${esc(it.note)}"></td>
+          <td style="white-space:nowrap;">
+            <button type="button" class="mini-btn" onclick="commitEditTemp('${it.tempId}')">Xong</button>
+            <button type="button" class="secondary mini-btn" onclick="cancelEditTemp()">Hủy</button>
+          </td>
+        </tr>`;
+      }
+      return `<tr>
+        <td>${idx + 1}</td>
+        <td>${esc(it.station)}</td>
+        <td>${esc(it.type)}</td>
+        <td>${esc(it.link)}</td>
+        <td><b>${esc(it.fiber)}</b></td>
+        <td><b>${esc(it.value)}</b></td>
+        <td>${esc(it.measuredAt.replace('T', ' '))}</td>
+        <td>${esc(it.reason)}</td>
+        <td>${esc(it.note)}</td>
+        <td style="white-space:nowrap;">
+          <button type="button" class="secondary mini-btn" onclick="startEditTemp('${it.tempId}')">Sửa</button>
+          <button type="button" class="danger mini-btn" onclick="removeTempItem('${it.tempId}')">Xóa</button>
+        </td>
+      </tr>`;
+    }).join('') + '</table>';
+}
+
+function startEditTemp(id) { editingTempId = id; renderTempList(); }
+function cancelEditTemp() { editingTempId = null; renderTempList(); }
+
+function commitEditTemp(id) {
+  const it = tempItems.find(x => x.tempId === id);
+  if (!it) return;
+  const val = ($(`ed_val_${id}`).value || '').trim();
+  if (!val) return msg('Giá trị đo không được để trống.', true);
+  it.value = val;
+  it.measuredAt = $(`ed_dt_${id}`).value || nowLocalInputValue_();
+  it.reason = $(`ed_rs_${id}`).value || 'Đo bảo dưỡng';
+  it.note = $(`ed_nt_${id}`).value || '';
+  editingTempId = null;
+  saveTempStorage_();
+  renderTempList();
+  msg(`Đã cập nhật sợi ${it.fiber} trong danh sách tạm.`);
+}
+
+function removeTempItem(id) {
+  tempItems = tempItems.filter(x => x.tempId !== id);
+  if (editingTempId === id) editingTempId = null;
+  saveTempStorage_();
+  renderTempList();
+}
+
+function clearTempList() {
+  if (!tempItems.length) return;
+  tempItems = [];
+  editingTempId = null;
+  saveTempStorage_();
+  renderTempList();
+  msg('Đã xóa toàn bộ danh sách tạm.');
+}
+
+function saveAllTemp() {
+  if (!tempItems.length) return;
+  const payloadItems = tempItems.map(it => ({
+    station: it.station,
+    type: it.type,
+    link: it.link,
+    fiber: it.fiber,
+    measuredAt: it.measuredAt,
+    reason: it.reason,
+    note: it.note,
+    metrics: [{ name: METRIC_NAME, value: it.value, unit: '' }]
+  }));
+  $('saveAllTempBtn').disabled = true;
+  call('saveMeasurementsBatch', { items: payloadItems }, r => {
+    tempItems = [];
+    editingTempId = null;
+    saveTempStorage_();
+    renderTempList();
+    msg(`Đã lưu ${r.total} sợi vào ĐO CÁP (thêm mới: ${r.insertedCount}, ghi đè: ${r.updatedCount}).`);
+    call('getInitData', null, d => {
+      if (d.success) init = d;
+      populateFiberSelect(fibers, selected ? selected.fiber : '');
+      renderFibers(fibers);
+    });
+    if (selected) {
+      call('getLatest', filter(), d => { latest = d; renderLatest(d); });
+      loadHistory();
+    }
+  }, () => { $('saveAllTempBtn').disabled = tempItems.length === 0; });
+}
+
 function save() {
   if (!selected) return msg('Hãy chọn sợi trước khi lưu.', true);
   const val = $('measureValue').value.trim();
@@ -378,9 +607,7 @@ function save() {
   $('saveBtn').disabled = true;
   call('saveMeasurement', { ...filter(), metrics: [{ name: METRIC_NAME, value: val, unit: '' }], measuredAt, reason, note: $('note').value }, r => {
     msg(r.updated ? 'Đã ghi đè giá trị mới vào ĐO CÁP!' : 'Đã lưu bản ghi đo mới vào ĐO CÁP!');
-    $('measureValue').value = ''; $('note').value = ''; $('reason').value = 'Đo bảo dưỡng';
-    $('cameraInput').value = ''; $('previewImg').style.display = 'none'; $('ocrBtn').disabled = true; $('ocrStatus').textContent = '';
-    photoPayload = null; setDefaultMeasureDate();
+    clearFormInputs_();
     call('getLatest', filter(), d => { latest = d; renderLatest(d); $('latest').insertAdjacentHTML('beforeend', compare(val, previous && previous.metrics)); });
     call('getInitData', null, d => { if (d.success) init = d; populateFiberSelect(fibers, selected ? selected.fiber : ''); renderFibers(fibers); });
     loadHistory(); $('saveBtn').disabled = false;
@@ -394,6 +621,98 @@ function loadHistory() {
       ? '<table><tr><th>Thời gian</th><th>Giá trị</th><th>Lý do đo</th><th>Người đo</th><th>Ghi chú</th></tr>' + rows.map(r => `<tr><td>${new Date(r.time).toLocaleString('vi-VN')}</td><td><b>${esc((r.metrics && r.metrics[0] && r.metrics[0].value) || '—')}</b></td><td>${esc(r.reason || 'Đo bảo dưỡng')}</td><td>${esc(r.email || '')}</td><td>${esc(r.note || '')}</td></tr>`).join('') + '</table>'
       : 'Chưa có lịch sử đo cho sợi này.';
   });
+}
+
+function getSelectedValues(selectEl) { return [...selectEl.selectedOptions].map(o => o.value).filter(Boolean); }
+function fillMultiSelect(el, arr) {
+  const prev = new Set(getSelectedValues(el));
+  el.innerHTML = arr.map(v => `<option value="${esc(v)}" ${prev.has(v) ? 'selected' : ''}>${esc(v)}</option>`).join('');
+}
+
+function initStatsFilters() {
+  if (!init) return;
+  fillMultiSelect($('stStation'), init.stations || []);
+  if (!$('stTo').value) $('stTo').value = new Date().toISOString().slice(0, 10);
+  onStatsFilterChange();
+}
+
+function onStatsFilterChange() {
+  const stations = getSelectedValues($('stStation'));
+  const types = getSelectedValues($('stType'));
+  if (!stations.length) { fillMultiSelect($('stType'), []); fillMultiSelect($('stLink'), []); return; }
+  const typeSet = new Set(), linkSet = new Set();
+  let pending = stations.length;
+  stations.forEach(st => {
+    call('getOptions', { station: st }, d => {
+      (d.types || []).forEach(t => typeSet.add(t));
+      if (types.length) {
+        types.forEach(tp => call('getOptions', { station: st, type: tp }, d2 => (d2.links || []).forEach(l => linkSet.add(l))));
+      }
+      if (--pending === 0) {
+        fillMultiSelect($('stType'), [...typeSet].sort());
+        if (!types.length) fillMultiSelect($('stLink'), []);
+        else setTimeout(() => fillMultiSelect($('stLink'), [...linkSet].sort()), 350);
+      }
+    });
+  });
+}
+
+function clearStatsFilter() {
+  $('stFrom').value = ''; $('stTo').value = '';
+  [$('stStation'), $('stType'), $('stLink')].forEach(el => [...el.options].forEach(o => (o.selected = false)));
+  lastStatsRows = []; $('exportExcelBtn').disabled = true; $('statsTable').innerHTML = '';
+  $('statsSummary').textContent = 'Đã xóa bộ lọc.';
+}
+
+function runStats() {
+  const payload = {
+    fromDate: $('stFrom').value,
+    toDate: $('stTo').value,
+    stations: getSelectedValues($('stStation')),
+    types: getSelectedValues($('stType')),
+    links: getSelectedValues($('stLink'))
+  };
+  $('statsSummary').textContent = 'Đang tổng hợp dữ liệu bảo dưỡng...';
+  call('getMaintenanceStats', payload, d => {
+    lastStatsRows = d.rows || [];
+    $('exportExcelBtn').disabled = lastStatsRows.length === 0;
+    $('statsSummary').innerHTML = `<b>Tổng lần đo BD:</b> ${d.totalRecords} &middot; <b>Số sợi đã đo:</b> ${d.uniqueFibers} &middot; <b>Trung bình:</b> ${d.avgValue ?? '—'} &middot; <b>Min/Max:</b> ${d.minValue ?? '—'} / ${d.maxValue ?? '—'}`;
+    if (!lastStatsRows.length) { $('statsTable').innerHTML = '<div class="muted">Không có bản ghi đo bảo dưỡng khớp điều kiện.</div>'; return; }
+    $('statsTable').innerHTML =
+      '<table><tr><th>STT</th><th>Thời gian</th><th>Trạm</th><th>Loại cáp</th><th>Link</th><th>Sợi</th><th>Giá trị đo</th><th>Người đo</th><th>Ghi chú</th></tr>' +
+      lastStatsRows.map((r, i) => `<tr><td>${i + 1}</td><td>${r.time ? new Date(r.time).toLocaleString('vi-VN') : '—'}</td><td>${esc(r.station)}</td><td>${esc(r.type)}</td><td>${esc(r.link)}</td><td>${esc(r.fiber)}</td><td><b>${esc(r.value)}</b></td><td>${esc(r.email || r.actor || '')}</td><td>${esc(r.note || '')}</td></tr>`).join('') + '</table>';
+  });
+}
+
+function exportStatsExcel() {
+  if (!lastStatsRows.length) return;
+  const rows = lastStatsRows.map((r, i) => ({
+    'STT': i + 1,
+    'Thời gian': r.time ? new Date(r.time).toLocaleString('vi-VN') : '',
+    'Trạm quản lý': r.station,
+    'Loại cáp (Tuyến cáp)': r.type,
+    'Link': r.link,
+    'Sợi': r.fiber,
+    'Giá trị đo': r.value,
+    'Lý do đo': r.reason,
+    'Người đo': r.email || r.actor || '',
+    'Ghi chú': r.note || ''
+  }));
+  const stamp = new Date().toISOString().slice(0, 10);
+  if (window.XLSX) {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'ThongKe_DoBD');
+    XLSX.writeFile(wb, `Bao_cao_do_bao_duong_${stamp}.xlsx`);
+    msg('Đã xuất file Excel (.xlsx).');
+  } else {
+    const headers = Object.keys(rows[0]);
+    const csv = [headers.join(',')].concat(rows.map(o => headers.map(h => `"${String(o[h] ?? '').replace(/"/g, '""')}"`).join(','))).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' }));
+    a.download = `Bao_cao_do_bao_duong_${stamp}.csv`;
+    a.click();
+    msg('Đã xuất file CSV.');
+  }
 }
 
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
