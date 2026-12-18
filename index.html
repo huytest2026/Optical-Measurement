@@ -167,7 +167,7 @@
   </div>
 
   <section id="tabStats" class="panel" style="display:none;">
-    <h2>Thống kê đo bảo dưỡng &amp; Xuất báo cáo Excel</h2>
+    <h2>Thống kê đo bảo dưỡng &amp; Xuất báo cáo Excel (tự động lọc)</h2>
     <div class="stats-grid">
       <div>
         <label for="stFrom">Từ ngày</label>
@@ -179,11 +179,11 @@
       </div>
       <div>
         <label for="stStation">Trạm quản lý (1 hoặc nhiều)</label>
-        <select id="stStation" multiple size="4" onchange="onStatsFilterChange()"></select>
+        <select id="stStation" multiple size="4"></select>
       </div>
       <div>
         <label for="stType">Loại cáp (Tuyến cáp)</label>
-        <select id="stType" multiple size="4" onchange="onStatsFilterChange()"></select>
+        <select id="stType" multiple size="4"></select>
       </div>
       <div>
         <label for="stLink">Link</label>
@@ -191,11 +191,10 @@
       </div>
     </div>
     <div class="actions">
-      <button type="button" onclick="runStats()">Xem thống kê</button>
       <button type="button" class="secondary" onclick="clearStatsFilter()">Xóa bộ lọc</button>
       <button type="button" id="exportExcelBtn" onclick="exportStatsExcel()" disabled>Xuất Excel (.xlsx)</button>
     </div>
-    <div id="statsSummary" class="status muted" style="margin-top:12px;">Chọn điều kiện (hoặc để trống để xem toàn bộ) rồi bấm <b>Xem thống kê</b>.</div>
+    <div id="statsSummary" class="status muted" style="margin-top:12px;">Đang tổng hợp dữ liệu bảo dưỡng...</div>
     <div id="statsTable" style="overflow-x:auto;margin-top:8px;"></div>
   </section>
 </main>
@@ -206,6 +205,7 @@ const API_URL = 'https://script.google.com/macros/s/AKfycbyEC40Tj7PioXB9N7KJiHOU
 const TEMP_STORAGE_KEY = 'fiber_temp_measurements_v1';
 let init = null, fibers = [], selected = null, latest = null, photoPayload = null, promptLocked = false;
 let tempItems = loadTempItems_(), editingTempId = null, lastStatsRows = [];
+let statsTimer = null, statsReqSeq = 0, statsFiltersBound = false;
 const METRIC_NAME = 'Giá trị đo';
 const $ = id => document.getElementById(id);
 
@@ -215,10 +215,7 @@ function loadTempItems_() {
     return Array.isArray(raw) ? raw : [];
   } catch (_) { return []; }
 }
-
-function saveTempStorage_() {
-  localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(tempItems));
-}
+function saveTempStorage_() { localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(tempItems)); }
 
 function nowLocalInputValue_() {
   const d = new Date();
@@ -274,9 +271,13 @@ function call(fn, arg, ok, onErr) {
     })
     .catch(e => {
       const m = e.message || String(e);
-      msg(m, true);
       if (onErr) onErr(m);
+      else msg(m, true);
     });
+}
+
+function callPromise(fn, arg) {
+  return new Promise((resolve, reject) => call(fn, arg, resolve, reject));
 }
 
 function msg(s, isError = false) {
@@ -451,15 +452,9 @@ function compare(newVal, oldM) {
 }
 
 function clearFormInputs_() {
-  $('measureValue').value = '';
-  $('note').value = '';
-  $('reason').value = 'Đo bảo dưỡng';
-  $('cameraInput').value = '';
-  $('previewImg').style.display = 'none';
-  $('ocrBtn').disabled = true;
-  $('ocrStatus').textContent = '';
-  photoPayload = null;
-  setDefaultMeasureDate();
+  $('measureValue').value = ''; $('note').value = ''; $('reason').value = 'Đo bảo dưỡng';
+  $('cameraInput').value = ''; $('previewImg').style.display = 'none'; $('ocrBtn').disabled = true; $('ocrStatus').textContent = '';
+  photoPayload = null; setDefaultMeasureDate();
 }
 
 function addToTempList() {
@@ -467,144 +462,63 @@ function addToTempList() {
   if (!f.station || !f.type || !f.link || !f.fiber) return msg('Hãy chọn đủ Trạm, Loại cáp, Link và Sợi.', true);
   const val = $('measureValue').value.trim();
   if (!val) return msg('Vui lòng nhập hoặc đọc giá trị đo.', true);
-  const item = {
+  tempItems.push({
     tempId: 'tmp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-    station: f.station,
-    type: f.type,
-    link: f.link,
-    fiber: f.fiber,
-    value: val,
-    measuredAt: $('measureDate').value || nowLocalInputValue_(),
-    reason: $('reason').value || 'Đo bảo dưỡng',
-    note: $('note').value || ''
-  };
-  tempItems.push(item);
-  saveTempStorage_();
-  renderTempList();
-  clearFormInputs_();
-  msg(`Đã thêm sợi ${item.fiber} (${item.value}) vào danh sách tạm.`);
+    station: f.station, type: f.type, link: f.link, fiber: f.fiber,
+    value: val, measuredAt: $('measureDate').value || nowLocalInputValue_(),
+    reason: $('reason').value || 'Đo bảo dưỡng', note: $('note').value || ''
+  });
+  saveTempStorage_(); renderTempList(); clearFormInputs_();
+  msg(`Đã thêm sợi ${f.fiber} (${val}) vào danh sách tạm.`);
 }
 
 function renderTempList() {
   $('tempCount').textContent = String(tempItems.length);
   $('saveAllTempBtn').disabled = tempItems.length === 0;
   $('clearTempBtn').disabled = tempItems.length === 0;
-  if (!tempItems.length) {
-    $('tempListBox').innerHTML = '<div class="muted" style="padding:8px 0;">Chưa có sợi nào trong danh sách tạm.</div>';
-    return;
-  }
+  if (!tempItems.length) { $('tempListBox').innerHTML = '<div class="muted" style="padding:8px 0;">Chưa có sợi nào trong danh sách tạm.</div>'; return; }
   const reasons = ['Đo bảo dưỡng', 'Đo sau xử lý chất lượng', 'Đo chuyển trả thông tin'];
   $('tempListBox').innerHTML =
     '<table><tr><th>#</th><th>Trạm</th><th>Loại cáp</th><th>Link</th><th>Sợi</th><th>Giá trị đo</th><th>Ngày giờ đo</th><th>Lý do đo</th><th>Ghi chú</th><th>Thao tác</th></tr>' +
-    tempItems.map((it, idx) => {
-      if (editingTempId === it.tempId) {
-        return `<tr>
-          <td>${idx + 1}</td>
-          <td>${esc(it.station)}</td>
-          <td>${esc(it.type)}</td>
-          <td>${esc(it.link)}</td>
-          <td><b>${esc(it.fiber)}</b></td>
-          <td><input id="ed_val_${it.tempId}" class="inline-edit" value="${esc(it.value)}"></td>
-          <td><input id="ed_dt_${it.tempId}" class="inline-edit" type="datetime-local" value="${esc(it.measuredAt)}"></td>
-          <td><select id="ed_rs_${it.tempId}" class="inline-edit">${reasons.map(r => `<option value="${esc(r)}" ${r === it.reason ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></td>
-          <td><input id="ed_nt_${it.tempId}" class="inline-edit" value="${esc(it.note)}"></td>
-          <td style="white-space:nowrap;">
-            <button type="button" class="mini-btn" onclick="commitEditTemp('${it.tempId}')">Xong</button>
-            <button type="button" class="secondary mini-btn" onclick="cancelEditTemp()">Hủy</button>
-          </td>
-        </tr>`;
-      }
-      return `<tr>
-        <td>${idx + 1}</td>
-        <td>${esc(it.station)}</td>
-        <td>${esc(it.type)}</td>
-        <td>${esc(it.link)}</td>
-        <td><b>${esc(it.fiber)}</b></td>
-        <td><b>${esc(it.value)}</b></td>
-        <td>${esc(it.measuredAt.replace('T', ' '))}</td>
-        <td>${esc(it.reason)}</td>
-        <td>${esc(it.note)}</td>
-        <td style="white-space:nowrap;">
-          <button type="button" class="secondary mini-btn" onclick="startEditTemp('${it.tempId}')">Sửa</button>
-          <button type="button" class="danger mini-btn" onclick="removeTempItem('${it.tempId}')">Xóa</button>
-        </td>
-      </tr>`;
-    }).join('') + '</table>';
+    tempItems.map((it, idx) => editingTempId === it.tempId
+      ? `<tr><td>${idx + 1}</td><td>${esc(it.station)}</td><td>${esc(it.type)}</td><td>${esc(it.link)}</td><td><b>${esc(it.fiber)}</b></td><td><input id="ed_val_${it.tempId}" class="inline-edit" value="${esc(it.value)}"></td><td><input id="ed_dt_${it.tempId}" class="inline-edit" type="datetime-local" value="${esc(it.measuredAt)}"></td><td><select id="ed_rs_${it.tempId}" class="inline-edit">${reasons.map(r => `<option value="${esc(r)}" ${r === it.reason ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></td><td><input id="ed_nt_${it.tempId}" class="inline-edit" value="${esc(it.note)}"></td><td style="white-space:nowrap;"><button type="button" class="mini-btn" onclick="commitEditTemp('${it.tempId}')">Xong</button><button type="button" class="secondary mini-btn" onclick="cancelEditTemp()">Hủy</button></td></tr>`
+      : `<tr><td>${idx + 1}</td><td>${esc(it.station)}</td><td>${esc(it.type)}</td><td>${esc(it.link)}</td><td><b>${esc(it.fiber)}</b></td><td><b>${esc(it.value)}</b></td><td>${esc(it.measuredAt.replace('T', ' '))}</td><td>${esc(it.reason)}</td><td>${esc(it.note)}</td><td style="white-space:nowrap;"><button type="button" class="secondary mini-btn" onclick="startEditTemp('${it.tempId}')">Sửa</button><button type="button" class="danger mini-btn" onclick="removeTempItem('${it.tempId}')">Xóa</button></td></tr>`
+    ).join('') + '</table>';
 }
 
 function startEditTemp(id) { editingTempId = id; renderTempList(); }
 function cancelEditTemp() { editingTempId = null; renderTempList(); }
-
 function commitEditTemp(id) {
-  const it = tempItems.find(x => x.tempId === id);
-  if (!it) return;
-  const val = ($(`ed_val_${id}`).value || '').trim();
-  if (!val) return msg('Giá trị đo không được để trống.', true);
-  it.value = val;
-  it.measuredAt = $(`ed_dt_${id}`).value || nowLocalInputValue_();
-  it.reason = $(`ed_rs_${id}`).value || 'Đo bảo dưỡng';
-  it.note = $(`ed_nt_${id}`).value || '';
-  editingTempId = null;
-  saveTempStorage_();
-  renderTempList();
-  msg(`Đã cập nhật sợi ${it.fiber} trong danh sách tạm.`);
+  const it = tempItems.find(x => x.tempId === id); if (!it) return;
+  const val = ($(`ed_val_${id}`).value || '').trim(); if (!val) return msg('Giá trị đo không được để trống.', true);
+  it.value = val; it.measuredAt = $(`ed_dt_${id}`).value || nowLocalInputValue_();
+  it.reason = $(`ed_rs_${id}`).value || 'Đo bảo dưỡng'; it.note = $(`ed_nt_${id}`).value || '';
+  editingTempId = null; saveTempStorage_(); renderTempList(); msg(`Đã cập nhật sợi ${it.fiber} trong danh sách tạm.`);
 }
-
-function removeTempItem(id) {
-  tempItems = tempItems.filter(x => x.tempId !== id);
-  if (editingTempId === id) editingTempId = null;
-  saveTempStorage_();
-  renderTempList();
-}
-
-function clearTempList() {
-  if (!tempItems.length) return;
-  tempItems = [];
-  editingTempId = null;
-  saveTempStorage_();
-  renderTempList();
-  msg('Đã xóa toàn bộ danh sách tạm.');
-}
+function removeTempItem(id) { tempItems = tempItems.filter(x => x.tempId !== id); if (editingTempId === id) editingTempId = null; saveTempStorage_(); renderTempList(); }
+function clearTempList() { if (!tempItems.length) return; tempItems = []; editingTempId = null; saveTempStorage_(); renderTempList(); msg('Đã xóa toàn bộ danh sách tạm.'); }
 
 function saveAllTemp() {
   if (!tempItems.length) return;
   const payloadItems = tempItems.map(it => ({
-    station: it.station,
-    type: it.type,
-    link: it.link,
-    fiber: it.fiber,
-    measuredAt: it.measuredAt,
-    reason: it.reason,
-    note: it.note,
+    station: it.station, type: it.type, link: it.link, fiber: it.fiber,
+    measuredAt: it.measuredAt, reason: it.reason, note: it.note,
     metrics: [{ name: METRIC_NAME, value: it.value, unit: '' }]
   }));
   $('saveAllTempBtn').disabled = true;
   call('saveMeasurementsBatch', { items: payloadItems }, r => {
-    tempItems = [];
-    editingTempId = null;
-    saveTempStorage_();
-    renderTempList();
+    tempItems = []; editingTempId = null; saveTempStorage_(); renderTempList();
     msg(`Đã lưu ${r.total} sợi vào ĐO CÁP (thêm mới: ${r.insertedCount}, ghi đè: ${r.updatedCount}).`);
-    call('getInitData', null, d => {
-      if (d.success) init = d;
-      populateFiberSelect(fibers, selected ? selected.fiber : '');
-      renderFibers(fibers);
-    });
-    if (selected) {
-      call('getLatest', filter(), d => { latest = d; renderLatest(d); });
-      loadHistory();
-    }
+    call('getInitData', null, d => { if (d.success) init = d; populateFiberSelect(fibers, selected ? selected.fiber : ''); renderFibers(fibers); });
+    if (selected) { call('getLatest', filter(), d => { latest = d; renderLatest(d); }); loadHistory(); }
   }, () => { $('saveAllTempBtn').disabled = tempItems.length === 0; });
 }
 
 function save() {
   if (!selected) return msg('Hãy chọn sợi trước khi lưu.', true);
-  const val = $('measureValue').value.trim();
-  if (!val) return msg('Vui lòng nhập hoặc đọc giá trị đo.', true);
-  const measuredAt = $('measureDate').value || nowLocalInputValue_();
-  const reason = $('reason').value || 'Đo bảo dưỡng';
-  const previous = latest;
-  $('saveBtn').disabled = true;
+  const val = $('measureValue').value.trim(); if (!val) return msg('Vui lòng nhập hoặc đọc giá trị đo.', true);
+  const measuredAt = $('measureDate').value || nowLocalInputValue_(); const reason = $('reason').value || 'Đo bảo dưỡng';
+  const previous = latest; $('saveBtn').disabled = true;
   call('saveMeasurement', { ...filter(), metrics: [{ name: METRIC_NAME, value: val, unit: '' }], measuredAt, reason, note: $('note').value }, r => {
     msg(r.updated ? 'Đã ghi đè giá trị mới vào ĐO CÁP!' : 'Đã lưu bản ghi đo mới vào ĐO CÁP!');
     clearFormInputs_();
@@ -629,74 +543,87 @@ function fillMultiSelect(el, arr) {
   el.innerHTML = arr.map(v => `<option value="${esc(v)}" ${prev.has(v) ? 'selected' : ''}>${esc(v)}</option>`).join('');
 }
 
+function scheduleStatsRun(delay = 200) { clearTimeout(statsTimer); statsTimer = setTimeout(runStats, delay); }
+
 function initStatsFilters() {
   if (!init) return;
   fillMultiSelect($('stStation'), init.stations || []);
-  if (!$('stTo').value) $('stTo').value = new Date().toISOString().slice(0, 10);
-  onStatsFilterChange();
+  const today = nowLocalInputValue_().slice(0, 10);
+  if (!$('stFrom').value) $('stFrom').value = today;
+  if (!$('stTo').value) $('stTo').value = today;
+
+  if (!statsFiltersBound) {
+    $('stFrom').addEventListener('change', () => scheduleStatsRun(120));
+    $('stTo').addEventListener('change', () => scheduleStatsRun(120));
+    $('stStation').addEventListener('change', async () => { await syncStatsCascade(); scheduleStatsRun(200); });
+    $('stType').addEventListener('change', async () => { await syncStatsCascade(); scheduleStatsRun(200); });
+    $('stLink').addEventListener('change', () => scheduleStatsRun(120));
+    statsFiltersBound = true;
+  }
+  syncStatsCascade().then(runStats);
 }
 
-function onStatsFilterChange() {
+async function syncStatsCascade() {
   const stations = getSelectedValues($('stStation'));
-  const types = getSelectedValues($('stType'));
+  const prevTypes = getSelectedValues($('stType'));
   if (!stations.length) { fillMultiSelect($('stType'), []); fillMultiSelect($('stLink'), []); return; }
-  const typeSet = new Set(), linkSet = new Set();
-  let pending = stations.length;
-  stations.forEach(st => {
-    call('getOptions', { station: st }, d => {
-      (d.types || []).forEach(t => typeSet.add(t));
-      if (types.length) {
-        types.forEach(tp => call('getOptions', { station: st, type: tp }, d2 => (d2.links || []).forEach(l => linkSet.add(l))));
-      }
-      if (--pending === 0) {
-        fillMultiSelect($('stType'), [...typeSet].sort());
-        if (!types.length) fillMultiSelect($('stLink'), []);
-        else setTimeout(() => fillMultiSelect($('stLink'), [...linkSet].sort()), 350);
-      }
-    });
-  });
+
+  const typeSet = new Set();
+  const stRes = await Promise.all(stations.map(st => callPromise('getOptions', { station: st }).catch(() => ({ types: [] }))));
+  stRes.forEach(d => (d.types || []).forEach(t => typeSet.add(t)));
+  const sortedTypes = [...typeSet].sort();
+  fillMultiSelect($('stType'), sortedTypes);
+
+  const activeTypes = prevTypes.length ? prevTypes.filter(t => sortedTypes.includes(t)) : sortedTypes;
+  if (!activeTypes.length) { fillMultiSelect($('stLink'), []); return; }
+
+  const linkSet = new Set();
+  const calls = [];
+  stations.forEach(st => activeTypes.forEach(tp => calls.push(callPromise('getOptions', { station: st, type: tp }).catch(() => ({ links: [] })))));
+  const lnRes = await Promise.all(calls);
+  lnRes.forEach(d => (d.links || []).forEach(l => linkSet.add(l)));
+  fillMultiSelect($('stLink'), [...linkSet].sort());
 }
 
 function clearStatsFilter() {
   $('stFrom').value = ''; $('stTo').value = '';
   [$('stStation'), $('stType'), $('stLink')].forEach(el => [...el.options].forEach(o => (o.selected = false)));
-  lastStatsRows = []; $('exportExcelBtn').disabled = true; $('statsTable').innerHTML = '';
-  $('statsSummary').textContent = 'Đã xóa bộ lọc.';
+  fillMultiSelect($('stType'), []); fillMultiSelect($('stLink'), []);
+  runStats();
 }
 
 function runStats() {
+  const seq = ++statsReqSeq;
   const payload = {
-    fromDate: $('stFrom').value,
-    toDate: $('stTo').value,
-    stations: getSelectedValues($('stStation')),
-    types: getSelectedValues($('stType')),
-    links: getSelectedValues($('stLink'))
+    fromDate: $('stFrom').value, toDate: $('stTo').value,
+    stations: getSelectedValues($('stStation')), types: getSelectedValues($('stType')), links: getSelectedValues($('stLink'))
   };
+  $('statsSummary').className = 'status muted';
   $('statsSummary').textContent = 'Đang tổng hợp dữ liệu bảo dưỡng...';
+
   call('getMaintenanceStats', payload, d => {
+    if (seq !== statsReqSeq) return;
     lastStatsRows = d.rows || [];
     $('exportExcelBtn').disabled = lastStatsRows.length === 0;
+    $('statsSummary').className = 'status status-success';
     $('statsSummary').innerHTML = `<b>Tổng lần đo BD:</b> ${d.totalRecords} &middot; <b>Số sợi đã đo:</b> ${d.uniqueFibers} &middot; <b>Trung bình:</b> ${d.avgValue ?? '—'} &middot; <b>Min/Max:</b> ${d.minValue ?? '—'} / ${d.maxValue ?? '—'}`;
     if (!lastStatsRows.length) { $('statsTable').innerHTML = '<div class="muted">Không có bản ghi đo bảo dưỡng khớp điều kiện.</div>'; return; }
     $('statsTable').innerHTML =
       '<table><tr><th>STT</th><th>Thời gian</th><th>Trạm</th><th>Loại cáp</th><th>Link</th><th>Sợi</th><th>Giá trị đo</th><th>Người đo</th><th>Ghi chú</th></tr>' +
       lastStatsRows.map((r, i) => `<tr><td>${i + 1}</td><td>${r.time ? new Date(r.time).toLocaleString('vi-VN') : '—'}</td><td>${esc(r.station)}</td><td>${esc(r.type)}</td><td>${esc(r.link)}</td><td>${esc(r.fiber)}</td><td><b>${esc(r.value)}</b></td><td>${esc(r.email || r.actor || '')}</td><td>${esc(r.note || '')}</td></tr>`).join('') + '</table>';
+  }, errMsg => {
+    if (seq !== statsReqSeq) return;
+    $('statsSummary').className = 'status status-error';
+    $('statsSummary').textContent = 'Lỗi tải thống kê: ' + errMsg;
   });
 }
 
 function exportStatsExcel() {
   if (!lastStatsRows.length) return;
   const rows = lastStatsRows.map((r, i) => ({
-    'STT': i + 1,
-    'Thời gian': r.time ? new Date(r.time).toLocaleString('vi-VN') : '',
-    'Trạm quản lý': r.station,
-    'Loại cáp (Tuyến cáp)': r.type,
-    'Link': r.link,
-    'Sợi': r.fiber,
-    'Giá trị đo': r.value,
-    'Lý do đo': r.reason,
-    'Người đo': r.email || r.actor || '',
-    'Ghi chú': r.note || ''
+    'STT': i + 1, 'Thời gian': r.time ? new Date(r.time).toLocaleString('vi-VN') : '',
+    'Trạm quản lý': r.station, 'Loại cáp (Tuyến cáp)': r.type, 'Link': r.link, 'Sợi': r.fiber,
+    'Giá trị đo': r.value, 'Lý do đo': r.reason, 'Người đo': r.email || r.actor || '', 'Ghi chú': r.note || ''
   }));
   const stamp = new Date().toISOString().slice(0, 10);
   if (window.XLSX) {
