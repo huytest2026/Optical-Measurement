@@ -1,22 +1,44 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbyEC40Tj7PioXB9N7KJiHOUhFlJvRZIzfgSK07sIn4v0Q50gTUYFYHPhOi7fFIcsu-yPA/exec';
+let promptLocked = false;
 
-function getUserEmail_() {
-  let email = localStorage.getItem('fiber_user_email') || '';
-  if (!email) {
-    email = (prompt('Nhập Useremail người đo (để lưu & chống trùng trên ĐO CÁP):') || '').trim();
-    if (email) localStorage.setItem('fiber_user_email', email);
+function getUserEmail_(allowPrompt = true) {
+  let email = (localStorage.getItem('fiber_user_email') || '').trim();
+  if (!email && allowPrompt && !promptLocked) {
+    promptLocked = true;
+    const entered = (prompt('Nhập Useremail người đo (để lưu & chống trùng trên ĐO CÁP):') || '').trim();
+    promptLocked = false;
+    if (entered) {
+      email = entered;
+      localStorage.setItem('fiber_user_email', email);
+    }
   }
   return email;
 }
 
+function resetUserEmail() {
+  localStorage.removeItem('fiber_user_email');
+  const email = getUserEmail_(true);
+  if (email) msg('Đã cập nhật Useremail: ' + email);
+}
+
 function call(fn, arg, ok, onErr) {
-  const userEmail = getUserEmail_();
+  const allowPrompt = fn === 'saveMeasurement' || fn === 'extractMeasurementFromImage';
+  const userEmail = getUserEmail_(allowPrompt);
+
   fetch(API_URL, {
     method: 'POST',
+    redirect: 'follow',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({ action: fn, payload: arg || {}, userEmail })
   })
-    .then(r => r.json())
+    .then(async r => {
+      const text = await r.text();
+      try {
+        return JSON.parse(text);
+      } catch (_) {
+        throw new Error('Phản hồi không phải JSON (kiểm tra quyền Anyone & doPost): ' + text.slice(0, 120));
+      }
+    })
     .then(res => {
       if (!res.ok) throw new Error(res.error || 'Lỗi API');
       ok(res.data);
