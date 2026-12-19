@@ -1,30 +1,36 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
+  <base target="_top">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Quản lý đo kiểm cáp quang</title>
   <style>
     * { box-sizing: border-box; }
     body { font: 15px Arial, sans-serif; background: #f4f7fb; color: #182230; margin: 0; padding: 18px; }
-    main { max-width: 1120px; margin: auto; }
+    main { max-width: 1100px; margin: auto; }
     .panel { background: #fff; border: 1px solid #dce3ed; border-radius: 12px; padding: 18px; margin: 0 0 16px; box-shadow: 0 2px 8px #00000008; }
     h1 { font-size: 22px; margin: 0 0 8px; color: #0f172a; }
     h2 { font-size: 16px; margin: 0 0 12px; color: #1e293b; border-left: 4px solid #155eef; padding-left: 8px; }
     .muted { color: #64748b; font-size: 13px; margin-bottom: 6px; }
-    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .tab-btn { background: #e8eef7; color: #1e3a8a; border: 0; border-radius: 8px; padding: 10px 16px; font-weight: 600; cursor: pointer; }
+    .tab-btn.active { background: #155eef; color: #fff; }
     .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-    .stats-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
     .input-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .stats-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+    .stat-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; }
+    .stat-card .k { font-size: 12px; color: #64748b; }
+    .stat-card .v { font-size: 18px; font-weight: 700; color: #0f172a; margin-top: 4px; }
     .label-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
     .label-row label { margin-bottom: 0; }
     .mini-btn { padding: 4px 8px; font-size: 12px; border-radius: 6px; }
     label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #334155; }
-    select, input, textarea { width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; font: inherit; outline: none; }
-    select[multiple] { min-height: 105px; }
+    select, input, textarea { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; font: inherit; outline: none; }
     select:focus, input:focus, textarea:focus { border-color: #155eef; box-shadow: 0 0 0 3px rgba(21, 94, 239, 0.15); }
     select option.measured-today { text-decoration: line-through; color: #991b1b; }
     textarea { min-height: 65px; resize: vertical; }
+    .route-row { margin-top: 12px; }
     .value-row { display: flex; gap: 8px; align-items: stretch; }
     .value-row input { flex: 1; }
     .ocr-box { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -34,12 +40,13 @@
     button:hover { background: #114ec4; }
     button.secondary { background: #e8eef7; color: #1e3a8a; }
     button.secondary:hover { background: #dbeafe; }
-    button.danger { background: #fee2e2; color: #991b1b; }
+    button.danger { background: #fee2e2; color: #991b1b; padding: 6px 10px; font-size: 12px; }
     button.danger:hover { background: #fecaca; }
     button:disabled { opacity: .5; cursor: not-allowed; background: #cbd5e1; color: #64748b; }
     table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
-    th, td { text-align: left; border-bottom: 1px solid #e2e8f0; padding: 9px 8px; vertical-align: middle; }
+    th, td { text-align: left; border-bottom: 1px solid #e2e8f0; padding: 10px 8px; }
     th { color: #475569; background: #f8fafc; font-weight: 600; }
+    .table-wrap { overflow-x: auto; }
     .fiberlist { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; max-height: 180px; overflow-y: auto; padding: 4px; border: 1px dashed #cbd5e1; border-radius: 8px; }
     .fiber { padding: 6px 12px; border-radius: 6px; background: #dcfce7; color: #166534; border: 1px solid #86efac; cursor: pointer; font-weight: 500; font-size: 13px; }
     .fiber.done { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
@@ -50,11 +57,10 @@
     .status-success { background: #f0fdf4; color: #166534; border-left: 4px solid #22c55e; }
     .delta-up { color: #b45309; font-weight: bold; }
     .delta-down { color: #047857; font-weight: bold; }
-    .inline-edit { padding: 6px 8px; font-size: 13px; }
     .loading-spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; margin-right: 6px; vertical-align: middle; }
     @keyframes spin { to { transform: rotate(360deg); } }
-    @media(max-width:900px){ .stats-grid { grid-template-columns: 1fr 1fr; } }
-    @media(max-width:760px){ .grid, .input-grid, .stats-grid { grid-template-columns: 1fr 1fr; } }
+    @media(max-width:960px){ .stats-grid { grid-template-columns: 1fr 1fr; } }
+    @media(max-width:760px){ .grid, .input-grid { grid-template-columns: 1fr 1fr; } }
     @media(max-width:480px){ body { padding: 8px; } .grid, .input-grid, .stats-grid { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -71,8 +77,8 @@
   </div>
 
   <div class="tabs">
-    <button type="button" id="tabBtnMeasure" onclick="switchTab('measure')">Đo kiểm &amp; Danh sách tạm</button>
-    <button type="button" id="tabBtnStats" class="secondary" onclick="switchTab('stats')">Thống kê đo bảo dưỡng</button>
+    <button type="button" id="tabMeasureBtn" class="tab-btn active" onclick="switchTab('measure')">Đo kiểm &amp; Danh sách tạm</button>
+    <button type="button" id="tabStatsBtn" class="tab-btn" onclick="switchTab('stats')">Thống kê đo bảo dưỡng</button>
   </div>
 
   <div id="tabMeasure">
@@ -99,6 +105,17 @@
           <select id="fiber" disabled><option value="">-- Chọn sợi --</option></select>
         </div>
       </div>
+
+      <div class="route-row">
+        <div class="label-row">
+          <label for="routeName">Tên tuyến quy định (lấy từ Danh sách sợi)</label>
+          <button type="button" class="secondary mini-btn" onclick="autoFillRouteName(true)">Tự điền / Tự chọn</button>
+        </div>
+        <select id="routeName" disabled>
+          <option value="">-- Tự động theo Danh sách sợi --</option>
+        </select>
+      </div>
+
       <div id="fiberList" class="fiberlist" style="display: none;"></div>
       <div id="masterInfo" class="status muted">Vui lòng chọn Trạm &rarr; Tuyến cáp &rarr; Link để xem danh sách sợi.</div>
     </div>
@@ -142,142 +159,99 @@
         <textarea id="note" placeholder="Ghi chú thêm về lần đo (nếu có)..."></textarea>
       </div>
       <div class="actions">
-        <button type="button" id="addTempBtn" onclick="addToTempList()">Thêm vào danh sách tạm</button>
-        <button type="button" id="saveBtn" class="secondary" onclick="save()" disabled>Lưu ngay 1 sợi</button>
+        <button id="saveBtn" onclick="save()" disabled>Lưu kết quả đo</button>
+        <button type="button" id="addQueueBtn" class="secondary" onclick="addToQueue()" disabled>+ Thêm vào danh sách tạm</button>
         <button type="button" class="secondary" onclick="loadHistory()">Xem lịch sử</button>
-        <button type="button" class="secondary" onclick="resetUserEmail()">Đổi email</button>
       </div>
       <div id="message" class="status muted" style="display: none;"></div>
     </div>
 
     <div class="panel">
-      <h2>Danh sách tạm chờ lưu (<span id="tempCount">0</span> sợi)</h2>
-      <div class="muted">Bạn có thể chỉnh sửa trực tiếp giá trị, thời gian, lý do, ghi chú trước khi bấm <b>Lưu tất cả vào ĐO CÁP</b>.</div>
-      <div id="tempListBox" style="overflow-x:auto;"></div>
+      <h2>4. Danh sách đo tạm (<span id="queueCount">0</span> mục)</h2>
+      <div id="queueBox" class="muted">Chưa có mục nào trong danh sách tạm.</div>
       <div class="actions">
-        <button type="button" id="saveAllTempBtn" onclick="saveAllTemp()" disabled>Lưu tất cả vào ĐO CÁP</button>
-        <button type="button" class="danger" id="clearTempBtn" onclick="clearTempList()" disabled>Xóa danh sách tạm</button>
+        <button type="button" id="saveBatchBtn" onclick="saveBatch()" disabled>Lưu toàn bộ danh sách tạm vào ĐO CÁP</button>
+        <button type="button" id="clearQueueBtn" class="secondary" onclick="clearQueue()" disabled>Xóa danh sách tạm</button>
       </div>
     </div>
 
     <div class="panel">
-      <h2>4. Lịch sử đo của sợi</h2>
+      <h2>5. Lịch sử đo của sợi</h2>
       <div id="history" class="muted">Chưa chọn sợi.</div>
     </div>
   </div>
 
-  <section id="tabStats" class="panel" style="display:none;">
-    <h2>Thống kê đo bảo dưỡng &amp; Xuất báo cáo Excel (tự động lọc)</h2>
-    <div class="stats-grid">
-      <div>
-        <label for="stFrom">Từ ngày</label>
-        <input id="stFrom" type="date">
+  <div id="tabStats" style="display: none;">
+    <div class="panel">
+      <h2>Thống kê đo bảo dưỡng</h2>
+      <div class="grid">
+        <div>
+          <label for="stStation">Trạm quản lý</label>
+          <select id="stStation"><option value="">-- Tất cả trạm --</option></select>
+        </div>
+        <div>
+          <label for="stType">Loại cáp (Tuyến cáp)</label>
+          <select id="stType" disabled><option value="">-- Tất cả loại cáp --</option></select>
+        </div>
+        <div>
+          <label for="stFrom">Từ ngày</label>
+          <input id="stFrom" type="date">
+        </div>
+        <div>
+          <label for="stTo">Đến ngày</label>
+          <input id="stTo" type="date">
+        </div>
       </div>
-      <div>
-        <label for="stTo">Đến ngày</label>
-        <input id="stTo" type="date">
+      <div class="actions">
+        <button type="button" onclick="runMaintenanceStats()">Xem thống kê</button>
+        <button type="button" class="secondary" onclick="exportMaintenance()">Xuất sang sheet báo cáo</button>
       </div>
-      <div>
-        <label for="stStation">Trạm quản lý (1 hoặc nhiều)</label>
-        <select id="stStation" multiple size="4"></select>
-      </div>
-      <div>
-        <label for="stType">Loại cáp (Tuyến cáp)</label>
-        <select id="stType" multiple size="4"></select>
-      </div>
-      <div>
-        <label for="stLink">Link</label>
-        <select id="stLink" multiple size="4"></select>
-      </div>
+      <div id="stSummary" class="stats-grid" style="display:none;"></div>
+      <div id="stStatus" class="status muted" style="display:none;"></div>
+      <div id="stTable" class="table-wrap" style="margin-top:12px;"></div>
     </div>
-    <div class="actions">
-      <button type="button" class="secondary" onclick="clearStatsFilter()">Xóa bộ lọc</button>
-      <button type="button" id="exportExcelBtn" onclick="exportStatsExcel()" disabled>Xuất Excel (.xlsx)</button>
-    </div>
-    <div id="statsSummary" class="status muted" style="margin-top:12px;">Đang tổng hợp dữ liệu bảo dưỡng...</div>
-    <div id="statsTable" style="overflow-x:auto;margin-top:8px;"></div>
-  </section>
+  </div>
 </main>
 
-<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script>
-const API_URL = 'https://script.google.com/macros/s/AKfycbyEC40Tj7PioXB9N7KJiHOUhFlJvRZIzfgSK07sIn4v0Q50gTUYFYHPhOi7fFIcsu-yPA/exec';
-const TEMP_STORAGE_KEY = 'fiber_temp_measurements_v1';
-let init = null, fibers = [], selected = null, latest = null, photoPayload = null, promptLocked = false;
-let tempItems = loadTempItems_(), editingTempId = null, lastStatsRows = [];
-let statsTimer = null, statsReqSeq = 0, statsFiltersBound = false;
+let init = null, fibers = [], routeNames = [], selected = null, latest = null, photoPayload = null;
+let queueItems = [];
+const QUEUE_KEY = 'fiber_measure_queue_v1';
 const METRIC_NAME = 'Giá trị đo';
 const $ = id => document.getElementById(id);
 
-function loadTempItems_() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(TEMP_STORAGE_KEY) || '[]');
-    return Array.isArray(raw) ? raw : [];
-  } catch (_) { return []; }
+function switchTab(tab) {
+  const isMeasure = tab === 'measure';
+  $('tabMeasure').style.display = isMeasure ? 'block' : 'none';
+  $('tabStats').style.display = isMeasure ? 'none' : 'block';
+  $('tabMeasureBtn').classList.toggle('active', isMeasure);
+  $('tabStatsBtn').classList.toggle('active', !isMeasure);
+  if (!isMeasure && init) runMaintenanceStats();
 }
-function saveTempStorage_() { localStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(tempItems)); }
 
 function nowLocalInputValue_() {
   const d = new Date();
   d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
   return d.toISOString().slice(0, 16);
 }
-function setDefaultMeasureDate() { $('measureDate').value = nowLocalInputValue_(); }
-function isMeasuredToday_(key) { return Boolean(init && Array.isArray(init.measuredTodayKeys) && init.measuredTodayKeys.includes(key)); }
 
-function switchTab(tab) {
-  const isStats = tab === 'stats';
-  $('tabMeasure').style.display = isStats ? 'none' : 'block';
-  $('tabStats').style.display = isStats ? 'block' : 'none';
-  $('tabBtnMeasure').className = isStats ? 'secondary' : '';
-  $('tabBtnStats').className = isStats ? '' : 'secondary';
-  if (isStats) initStatsFilters();
+function setDefaultMeasureDate() {
+  $('measureDate').value = nowLocalInputValue_();
 }
 
-function getUserEmail_(allowPrompt = true) {
-  let email = (localStorage.getItem('fiber_user_email') || '').trim();
-  if (!email && allowPrompt && !promptLocked) {
-    promptLocked = true;
-    const entered = (prompt('Nhập Useremail người đo (để lưu & chống trùng trên ĐO CÁP):') || '').trim();
-    promptLocked = false;
-    if (entered) { email = entered; localStorage.setItem('fiber_user_email', email); }
-  }
-  return email;
-}
-
-function resetUserEmail() {
-  localStorage.removeItem('fiber_user_email');
-  const email = getUserEmail_(true);
-  if (email) msg('Đã cập nhật Useremail: ' + email);
+function isMeasuredToday_(key) {
+  return Boolean(init && Array.isArray(init.measuredTodayKeys) && init.measuredTodayKeys.includes(key));
 }
 
 function call(fn, arg, ok, onErr) {
-  const allowPrompt = fn === 'saveMeasurement' || fn === 'saveMeasurementsBatch' || fn === 'extractMeasurementFromImage';
-  const userEmail = getUserEmail_(allowPrompt);
-  fetch(API_URL, {
-    method: 'POST',
-    redirect: 'follow',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: fn, payload: arg || {}, userEmail })
-  })
-    .then(async r => {
-      const text = await r.text();
-      try { return JSON.parse(text); }
-      catch (_) { throw new Error('Phản hồi không phải JSON: ' + text.slice(0, 120)); }
-    })
-    .then(res => {
-      if (!res.ok) throw new Error(res.error || 'Lỗi API');
-      ok(res.data);
-    })
-    .catch(e => {
+  google.script.run
+    .withSuccessHandler(ok)
+    .withFailureHandler(e => {
       const m = e.message || String(e);
+      msg(m, true);
       if (onErr) onErr(m);
-      else msg(m, true);
-    });
-}
-
-function callPromise(fn, arg) {
-  return new Promise((resolve, reject) => call(fn, arg, resolve, reject));
+    })
+    [fn](arg);
 }
 
 function msg(s, isError = false) {
@@ -289,16 +263,69 @@ function msg(s, isError = false) {
 
 function opts(el, arr, placeholder) {
   el.innerHTML = '';
-  const o = document.createElement('option');
-  o.value = ''; o.textContent = placeholder; el.appendChild(o);
-  arr.forEach(v => { const x = document.createElement('option'); x.value = v; x.textContent = v; el.appendChild(x); });
+  let o = document.createElement('option');
+  o.value = '';
+  o.textContent = placeholder;
+  el.appendChild(o);
+  arr.forEach(v => {
+    let x = document.createElement('option');
+    x.value = v;
+    x.textContent = v;
+    el.appendChild(x);
+  });
+}
+
+function buildFallbackRouteName_(fiberObj) {
+  const f = fiberObj || {};
+  const type = String($('type').value || '').trim();
+  const link = String($('link').value || '').trim();
+  const cableNo = String(f.cableNo || '').trim();
+  if (type && link && cableNo) {
+    return `${type} ${link}.${cableNo.padStart(2, '0')}`;
+  }
+  const fiberNum = String(f.fiber || $('fiber').value || '').replace(/^S/i, '').replace(/\(.*\)/, '').trim();
+  if (!type || !link || !fiberNum) return '';
+  return `${type} ${link}.${fiberNum.padStart(2, '0')}`;
+}
+
+function populateRouteSelect(optionsArr, selectedValue = '') {
+  const el = $('routeName');
+  const set = new Set((optionsArr || []).filter(Boolean));
+  if (selectedValue) set.add(selectedValue);
+  if (init && Array.isArray(init.allRouteNames)) {
+    init.allRouteNames.forEach(r => { if (r) set.add(r); });
+  }
+  const list = [...set].sort();
+  opts(el, list, '-- Chọn hoặc tự điền Tên tuyến quy định --');
+  el.disabled = !selected && !list.length;
+  if (selectedValue && [...el.options].some(o => o.value === selectedValue)) {
+    el.value = selectedValue;
+  }
+}
+
+function autoFillRouteName(forceSelect = false) {
+  const el = $('routeName');
+  const candidate = (selected && selected.routeName) || buildFallbackRouteName_(selected) || (routeNames && routeNames[0]) || '';
+  if (!candidate) return;
+  if (![...el.options].some(o => o.value === candidate)) {
+    const opt = document.createElement('option');
+    opt.value = candidate;
+    opt.textContent = candidate;
+    el.appendChild(opt);
+  }
+  if (forceSelect || !el.value) {
+    el.value = candidate;
+  }
 }
 
 function populateFiberSelect(arr, keepValue = '') {
   const el = $('fiber');
   el.innerHTML = '';
   const o = document.createElement('option');
-  o.value = ''; o.textContent = '-- Chọn sợi --'; el.appendChild(o);
+  o.value = '';
+  o.textContent = '-- Chọn sợi --';
+  el.appendChild(o);
+
   arr.forEach(f => {
     const x = document.createElement('option');
     const doneToday = isMeasuredToday_(f.key);
@@ -310,52 +337,185 @@ function populateFiberSelect(arr, keepValue = '') {
   if (keepValue) el.value = keepValue;
 }
 
-function filter() { return { station: $('station').value, type: $('type').value, link: $('link').value, fiber: $('fiber').value }; }
+function filter() {
+  return {
+    station: $('station').value,
+    type: $('type').value,
+    link: $('link').value,
+    fiber: $('fiber').value,
+    routeName: $('routeName').value
+  };
+}
 
 function selectStationProgrammatically(stationName, infoText) {
   if (!stationName) return;
   const el = $('station');
   if ([...el.options].some(o => o.value === stationName)) {
-    el.value = stationName; el.onchange();
+    el.value = stationName;
+    el.onchange();
     if (infoText) $('masterInfo').textContent = infoText;
   }
 }
 
 function detectStationByGps(silentIfDenied = false) {
-  if (!navigator.geolocation) { if (!silentIfDenied) msg('Trình duyệt không hỗ trợ GPS.', true); return; }
-  const btn = $('gpsBtn'); btn.disabled = true; btn.textContent = 'GPS...';
+  if (!navigator.geolocation) {
+    if (!silentIfDenied) msg('Trình duyệt không hỗ trợ GPS.', true);
+    return;
+  }
+  const btn = $('gpsBtn');
+  btn.disabled = true;
+  btn.textContent = 'GPS...';
+
   navigator.geolocation.getCurrentPosition(
     pos => {
-      call('findNearestStation', { lat: pos.coords.latitude, lng: pos.coords.longitude }, res => {
-        btn.disabled = false; btn.textContent = 'GPS';
-        if (!res || !res.station) return;
-        if (res.withinRadius) {
-          selectStationProgrammatically(res.station, `Tự động chọn trạm ${res.station} theo GPS (cách ${res.distanceKm} km, bán kính ${res.radiusKm} km).`);
-          msg(`Đã tự động chọn trạm ${res.station} (${res.distanceKm} km).`);
-        } else {
-          msg(`Trạm gần nhất là ${res.station} (${res.distanceKm} km, vượt bán kính ${res.radiusKm} km).`, true);
-          if (!$('station').value) selectStationProgrammatically(res.station);
-        }
-      }, () => { btn.disabled = false; btn.textContent = 'GPS'; });
+      const { latitude, longitude } = pos.coords;
+      google.script.run
+        .withSuccessHandler(res => {
+          btn.disabled = false;
+          btn.textContent = 'GPS';
+          if (!res || !res.station) return;
+          if (res.withinRadius) {
+            selectStationProgrammatically(
+              res.station,
+              `Tự động chọn trạm ${res.station} theo GPS (cách ${res.distanceKm} km, bán kính ${res.radiusKm} km).`
+            );
+            msg(`Đã tự động chọn trạm ${res.station} (${res.distanceKm} km).`);
+          } else {
+            msg(`Trạm gần nhất là ${res.station} (${res.distanceKm} km, vượt bán kính ${res.radiusKm} km) — hãy kiểm tra lại nếu cần.`, true);
+            if (!$('station').value) {
+              selectStationProgrammatically(res.station);
+            }
+          }
+        })
+        .withFailureHandler(e => {
+          btn.disabled = false;
+          btn.textContent = 'GPS';
+          if (!silentIfDenied) msg(e.message || String(e), true);
+        })
+        .findNearestStation(latitude, longitude);
     },
     err => {
-      btn.disabled = false; btn.textContent = 'GPS';
-      if (!silentIfDenied) msg('Không lấy được vị trí GPS: ' + (err.message || 'Vui lòng cấp quyền vị trí.'), true);
+      btn.disabled = false;
+      btn.textContent = 'GPS';
+      if (!silentIfDenied) {
+        msg('Không lấy được vị trí GPS: ' + (err.message || 'Vui lòng cấp quyền vị trí hoặc chọn trạm thủ công.'), true);
+      }
     },
     { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
   );
 }
 
+function loadQueueFromStorage() {
+  try {
+    queueItems = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+    if (!Array.isArray(queueItems)) queueItems = [];
+  } catch (e) {
+    queueItems = [];
+  }
+  renderQueue();
+}
+
+function syncQueueStorage() {
+  try { localStorage.setItem(QUEUE_KEY, JSON.stringify(queueItems)); } catch (e) {}
+  renderQueue();
+}
+
+function renderQueue() {
+  $('queueCount').textContent = queueItems.length;
+  $('saveBatchBtn').disabled = !queueItems.length;
+  $('clearQueueBtn').disabled = !queueItems.length;
+  if (!queueItems.length) {
+    $('queueBox').innerHTML = '<div class="muted">Chưa có mục nào trong danh sách tạm.</div>';
+    return;
+  }
+  $('queueBox').innerHTML = '<div class="table-wrap"><table><tr><th>STT</th><th>Trạm</th><th>Loại cáp</th><th>Link</th><th>Sợi</th><th>Tên tuyến quy định</th><th>Giá trị</th><th>Lý do</th><th></th></tr>' +
+    queueItems.map((it, idx) => `<tr>
+      <td>${idx + 1}</td>
+      <td>${esc(it.station)}</td>
+      <td>${esc(it.type)}</td>
+      <td>${esc(it.link)}</td>
+      <td><b>${esc(it.fiber)}</b></td>
+      <td>${esc(it.routeName || '—')}</td>
+      <td><b>${esc(it.metrics[0].value)}</b></td>
+      <td>${esc(it.reason)}</td>
+      <td><button type="button" class="danger" onclick="removeQueueItem(${idx})">Xóa</button></td>
+    </tr>`).join('') + '</table></div>';
+}
+
+function addToQueue() {
+  if (!selected) { msg('Hãy chọn sợi trước.', true); return; }
+  const val = $('measureValue').value.trim();
+  if (!val) { msg('Vui lòng nhập hoặc đọc giá trị đo.', true); return; }
+  const routeName = $('routeName').value || selected.routeName || buildFallbackRouteName_(selected) || '';
+  const item = {
+    station: $('station').value,
+    type: $('type').value,
+    link: $('link').value,
+    fiber: $('fiber').value,
+    routeName,
+    metrics: [{ name: METRIC_NAME, value: val, unit: '' }],
+    measuredAt: $('measureDate').value || nowLocalInputValue_(),
+    reason: $('reason').value || 'Đo bảo dưỡng',
+    note: $('note').value || ''
+  };
+  queueItems.push(item);
+  syncQueueStorage();
+  $('measureValue').value = '';
+  $('note').value = '';
+  $('cameraInput').value = '';
+  $('previewImg').style.display = 'none';
+  $('ocrBtn').disabled = true;
+  $('ocrStatus').textContent = '';
+  photoPayload = null;
+  setDefaultMeasureDate();
+  msg(`Đã thêm sợi ${item.fiber} (${routeName || item.link}) vào danh sách tạm.`);
+}
+
+function removeQueueItem(idx) {
+  queueItems.splice(idx, 1);
+  syncQueueStorage();
+}
+
+function clearQueue() {
+  queueItems = [];
+  syncQueueStorage();
+}
+
+function saveBatch() {
+  if (!queueItems.length) return;
+  $('saveBatchBtn').disabled = true;
+  const emailHint = (init && init.user && init.user.email) || '';
+  call('saveMeasurementsBatch', { items: queueItems, userEmail: emailHint }, res => {
+    const okList = Array.isArray(res) ? res : (res.results || []);
+    msg(`Đã lưu thành công ${okList.length || queueItems.length} bản ghi từ danh sách tạm vào ĐO CÁP!`);
+    clearQueue();
+    call('getInitData', null, d => {
+      if (d.success) init = d;
+      populateFiberSelect(fibers, selected ? selected.fiber : '');
+      renderFibers(fibers);
+    });
+    if (selected) loadHistory();
+  }, () => { $('saveBatchBtn').disabled = false; });
+}
+
 function boot() {
   setDefaultMeasureDate();
-  renderTempList();
+  loadQueueFromStorage();
   call('getInitData', null, d => {
-    if (!d.success) { $('userLine').innerHTML = `<span style="color:#ef4444;font-weight:bold;">Lỗi kết nối sheet: ${d.error}</span>`; return; }
+    if (!d.success) {
+      $('userLine').innerHTML = `<span style="color:#ef4444; font-weight:bold;">Lỗi kết nối sheet: ${d.error}</span>`;
+      opts($('station'), [], '-- Lỗi dữ liệu --');
+      return;
+    }
     init = d;
-    const emailShown = getUserEmail_(false) || d.user.email || 'Chưa nhập email';
-    $('userLine').innerHTML = `<b>Tài khoản:</b> ${esc(emailShown)} &middot; <b>Quyền:</b> ${d.user.role} &middot; <b>Bảng nguồn:</b> ${d.sheetName} &middot; <b>Ghi vào:</b> ${d.targetSheet} (${d.totalFibers} sợi)`;
+    $('userLine').innerHTML = `<b>Tài khoản:</b> ${d.user.email || 'Không xác định'} &middot; <b>Quyền:</b> ${d.user.role} &middot; <b>Bảng nguồn:</b> ${d.sheetName} &middot; <b>Ghi vào:</b> ${d.targetSheet} (${d.totalFibers} sợi)`;
     opts($('station'), d.stations, '-- Chọn trạm --');
-    $('saveBtn').disabled = !['ADMIN', 'MANAGER', 'TECH'].includes(d.user.role);
+    opts($('stStation'), d.stations, '-- Tất cả trạm --');
+    populateRouteSelect(d.allRouteNames || [], '');
+    $('routeName').disabled = true;
+    const canWrite = ['ADMIN', 'MANAGER', 'TECH'].includes(d.user.role);
+    $('saveBtn').disabled = !canWrite;
+    $('addQueueBtn').disabled = !canWrite;
     detectStationByGps(true);
   });
 }
@@ -366,49 +526,112 @@ function handlePhoto(event) {
   const reader = new FileReader();
   reader.onload = () => {
     const dataUrl = String(reader.result || '');
-    photoPayload = { base64: dataUrl.split(',')[1] || '', mimeType: file.type || 'image/jpeg' };
-    const img = $('previewImg'); img.src = dataUrl; img.style.display = 'inline-block';
-    $('ocrBtn').disabled = false; $('ocrStatus').textContent = 'Đang gửi ảnh cho AI...';
+    const base64 = dataUrl.split(',')[1] || '';
+    photoPayload = { base64, mimeType: file.type || 'image/jpeg' };
+    const img = $('previewImg');
+    img.src = dataUrl;
+    img.style.display = 'inline-block';
+    $('ocrBtn').disabled = false;
+    $('ocrStatus').textContent = 'Đang gửi ảnh cho AI...';
     runOcr();
   };
   reader.readAsDataURL(file);
 }
 
 function runOcr() {
-  if (!photoPayload) return msg('Hãy chụp hoặc chọn ảnh trước.', true);
-  $('ocrBtn').disabled = true; $('ocrStatus').textContent = 'AI đang đọc giá trị...';
-  call('extractMeasurementFromImage', photoPayload, res => {
-    $('measureValue').value = res.value || '';
-    $('ocrStatus').textContent = `AI đọc: ${res.value} (có thể sửa tay)`;
-    $('ocrBtn').disabled = false;
-    msg(`Đã lấy giá trị từ ảnh: ${res.value}`);
-  }, () => { $('ocrBtn').disabled = false; $('ocrStatus').textContent = 'Không đọc được ảnh, hãy nhập tay.'; });
+  if (!photoPayload) {
+    msg('Hãy chụp hoặc chọn ảnh trước.', true);
+    return;
+  }
+  $('ocrBtn').disabled = true;
+  $('ocrStatus').textContent = 'AI đang đọc giá trị...';
+  google.script.run
+    .withSuccessHandler(res => {
+      $('measureValue').value = res.value || '';
+      $('ocrStatus').textContent = `AI đọc: ${res.value} (có thể sửa tay)`;
+      $('ocrBtn').disabled = false;
+      msg(`Đã lấy giá trị từ ảnh: ${res.value}`);
+    })
+    .withFailureHandler(e => {
+      const m = e.message || String(e);
+      $('ocrStatus').textContent = 'Không đọc được ảnh, hãy nhập tay.';
+      $('ocrBtn').disabled = false;
+      msg(m, true);
+    })
+    .extractMeasurementFromImage(photoPayload.base64, photoPayload.mimeType);
 }
 
 $('station').onchange = () => {
-  opts($('type'), [], '-- Chọn loại cáp --'); opts($('link'), [], '-- Chọn Link --'); populateFiberSelect([]);
-  $('type').disabled = !$('station').value; $('link').disabled = true; $('fiber').disabled = true;
-  $('fiberList').style.display = 'none'; selected = null; resetPanels();
-  if ($('station').value) call('getOptions', { station: $('station').value }, d => opts($('type'), d.types, '-- Chọn loại cáp --'));
+  opts($('type'), [], '-- Chọn loại cáp --');
+  opts($('link'), [], '-- Chọn Link --');
+  populateFiberSelect([]);
+  routeNames = [];
+  populateRouteSelect([], '');
+  $('routeName').disabled = true;
+  $('type').disabled = !$('station').value;
+  $('link').disabled = true;
+  $('fiber').disabled = true;
+  $('fiberList').style.display = 'none';
+  selected = null;
+  resetPanels();
+  if ($('station').value) {
+    call('getOptions', { station: $('station').value }, d => {
+      opts($('type'), d.types, '-- Chọn loại cáp --');
+      routeNames = d.routeNames || [];
+    });
+  }
 };
 
 $('type').onchange = () => {
-  opts($('link'), [], '-- Chọn Link --'); populateFiberSelect([]);
-  $('link').disabled = !$('type').value; $('fiber').disabled = true;
-  $('fiberList').style.display = 'none'; selected = null; resetPanels();
-  if ($('type').value) call('getOptions', { station: $('station').value, type: $('type').value }, d => opts($('link'), d.links, '-- Chọn Link --'));
+  opts($('link'), [], '-- Chọn Link --');
+  populateFiberSelect([]);
+  routeNames = [];
+  populateRouteSelect([], '');
+  $('routeName').disabled = true;
+  $('link').disabled = !$('type').value;
+  $('fiber').disabled = true;
+  $('fiberList').style.display = 'none';
+  selected = null;
+  resetPanels();
+  if ($('type').value) {
+    call('getOptions', { station: $('station').value, type: $('type').value }, d => {
+      opts($('link'), d.links, '-- Chọn Link --');
+      routeNames = d.routeNames || [];
+    });
+  }
 };
 
 $('link').onchange = () => {
-  populateFiberSelect([]); $('fiber').disabled = !$('link').value; selected = null; resetPanels();
-  if ($('link').value) call('getOptions', filter(), d => { fibers = d.fibers; populateFiberSelect(fibers); renderFibers(fibers); });
+  populateFiberSelect([]);
+  routeNames = [];
+  populateRouteSelect([], '');
+  $('routeName').disabled = true;
+  $('fiber').disabled = !$('link').value;
+  selected = null;
+  resetPanels();
+  if ($('link').value) {
+    call('getOptions', filter(), d => {
+      fibers = d.fibers;
+      routeNames = d.routeNames || [];
+      populateFiberSelect(fibers);
+      renderFibers(fibers);
+      populateRouteSelect(routeNames, routeNames[0] || '');
+      $('routeName').disabled = false;
+    });
+  }
 };
 
-$('fiber').onchange = () => selectFiber(fibers.find(x => x.fiber === $('fiber').value));
+$('fiber').onchange = () => {
+  selectFiber(fibers.find(x => x.fiber === $('fiber').value));
+};
 
 function renderFibers(arr) {
-  const box = $('fiberList'); box.innerHTML = '';
-  if (!arr.length) { box.style.display = 'none'; return; }
+  const box = $('fiberList');
+  box.innerHTML = '';
+  if (!arr.length) {
+    box.style.display = 'none';
+    return;
+  }
   box.style.display = 'flex';
   arr.forEach(f => {
     const done = Boolean(init && init.measuredKeys.includes(f.key));
@@ -417,16 +640,42 @@ function renderFibers(arr) {
     b.type = 'button';
     b.className = 'fiber' + (done ? ' done' : '') + (doneToday ? ' done-today' : '') + (selected && selected.fiber === f.fiber ? ' selected' : '');
     b.textContent = f.fiber;
-    b.onclick = () => { $('fiber').value = f.fiber; selectFiber(f); };
+    b.onclick = () => {
+      $('fiber').value = f.fiber;
+      selectFiber(f);
+    };
     box.appendChild(b);
   });
 }
 
 function selectFiber(f) {
-  if (!f) return; selected = f; renderFibers(fibers);
-  $('masterInfo').innerHTML = `<strong>ID:</strong> ${f.id || '—'} | <strong>Tình trạng:</strong> ${f.state || '—'} | <strong>Kết nối:</strong> ${f.connect || '—'} | <strong>Chuẩn:</strong> ${f.standard || '—'} | <strong>Chiều dài:</strong> ${f.length || '—'} km | <strong>Ghi chú sợi:</strong> ${f.note || '—'}`;
-  $('saveBtn').disabled = !['ADMIN', 'MANAGER', 'TECH'].includes(init.user.role);
-  call('getLatest', filter(), d => { latest = d; renderLatest(d); });
+  if (!f) return;
+  selected = f;
+  renderFibers(fibers);
+  const autoRoute = f.routeName || buildFallbackRouteName_(f);
+  populateRouteSelect(routeNames, autoRoute);
+  $('routeName').disabled = false;
+  if (autoRoute) $('routeName').value = autoRoute;
+
+  $('masterInfo').innerHTML = `
+    <strong>ID:</strong> ${f.id || '—'} |
+    <strong>Tên tuyến quy định:</strong> ${autoRoute || '—'} |
+    <strong>Tình trạng:</strong> ${f.state || '—'} |
+    <strong>Kết nối:</strong> ${f.connect || '—'} |
+    <strong>Chuẩn:</strong> ${f.standard || '—'} |
+    <strong>Chiều dài:</strong> ${f.length || '—'} km |
+    <strong>Ghi chú sợi:</strong> ${f.note || '—'}`;
+
+  const canWrite = ['ADMIN', 'MANAGER', 'TECH'].includes(init.user.role);
+  $('saveBtn').disabled = !canWrite;
+  $('addQueueBtn').disabled = !canWrite;
+  call('getLatest', filter(), d => {
+    latest = d;
+    if (d && d.routeName && !f.routeName) {
+      populateRouteSelect(routeNames, d.routeName);
+    }
+    renderLatest(d);
+  });
   loadHistory();
 }
 
@@ -437,212 +686,154 @@ function resetPanels() {
 }
 
 function renderLatest(d) {
-  if (!d) { $('latest').textContent = 'Chưa có dữ liệu đo trước đó.'; return; }
+  if (!d) {
+    $('latest').textContent = 'Chưa có dữ liệu đo trước đó.';
+    return;
+  }
   const val = (d.metrics && d.metrics.length) ? d.metrics.map(m => esc(m.value)).join(', ') : '—';
-  $('latest').innerHTML = `<div><b>${new Date(d.time).toLocaleString('vi-VN')}</b> &middot; Người đo: ${esc(d.email || '')} &middot; Lý do: <b>${esc(d.reason || 'Đo bảo dưỡng')}</b></div><div style="margin-top:6px;font-size:16px;"><b>Giá trị:</b> ${val}</div>`;
+  const routeTxt = d.routeName ? ` &middot; Tuyến quy định: <b>${esc(d.routeName)}</b>` : '';
+  $('latest').innerHTML = `<div><b>${new Date(d.time).toLocaleString('vi-VN')}</b> &middot; Người đo: ${esc(d.email || '')} &middot; Lý do: <b>${esc(d.reason || 'Đo bảo dưỡng')}</b>${routeTxt}</div><div style="margin-top:6px;font-size:16px;"><b>Giá trị:</b> ${val}</div>`;
 }
 
 function compare(newVal, oldM) {
   if (!oldM || !oldM.length) return '<div class="muted" style="margin-top:8px;">Chưa có lần đo trước để so sánh.</div>';
   const oldVal = oldM[0].value;
-  const a = Number(String(oldVal).replace(',', '.')), b = Number(String(newVal).replace(',', '.'));
-  const diff = Number.isFinite(a) && Number.isFinite(b) ? b - a : null;
-  const s = diff === null ? 'Không tính được' : (diff > 0 ? '+' : '') + diff.toFixed(3);
-  return `<table style="margin-top:12px;"><tr><th>Lần trước</th><th>Lần mới</th><th>Chênh lệch</th></tr><tr><td>${esc(oldVal)}</td><td>${esc(newVal)}</td><td class="${diff > 0 ? 'delta-up' : diff < 0 ? 'delta-down' : ''}">${esc(s)}</td></tr></table>`;
-}
-
-function clearFormInputs_() {
-  $('measureValue').value = ''; $('note').value = ''; $('reason').value = 'Đo bảo dưỡng';
-  $('cameraInput').value = ''; $('previewImg').style.display = 'none'; $('ocrBtn').disabled = true; $('ocrStatus').textContent = '';
-  photoPayload = null; setDefaultMeasureDate();
-}
-
-function addToTempList() {
-  const f = filter();
-  if (!f.station || !f.type || !f.link || !f.fiber) return msg('Hãy chọn đủ Trạm, Loại cáp, Link và Sợi.', true);
-  const val = $('measureValue').value.trim();
-  if (!val) return msg('Vui lòng nhập hoặc đọc giá trị đo.', true);
-  tempItems.push({
-    tempId: 'tmp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-    station: f.station, type: f.type, link: f.link, fiber: f.fiber,
-    value: val, measuredAt: $('measureDate').value || nowLocalInputValue_(),
-    reason: $('reason').value || 'Đo bảo dưỡng', note: $('note').value || ''
-  });
-  saveTempStorage_(); renderTempList(); clearFormInputs_();
-  msg(`Đã thêm sợi ${f.fiber} (${val}) vào danh sách tạm.`);
-}
-
-function renderTempList() {
-  $('tempCount').textContent = String(tempItems.length);
-  $('saveAllTempBtn').disabled = tempItems.length === 0;
-  $('clearTempBtn').disabled = tempItems.length === 0;
-  if (!tempItems.length) { $('tempListBox').innerHTML = '<div class="muted" style="padding:8px 0;">Chưa có sợi nào trong danh sách tạm.</div>'; return; }
-  const reasons = ['Đo bảo dưỡng', 'Đo sau xử lý chất lượng', 'Đo chuyển trả thông tin'];
-  $('tempListBox').innerHTML =
-    '<table><tr><th>#</th><th>Trạm</th><th>Loại cáp</th><th>Link</th><th>Sợi</th><th>Giá trị đo</th><th>Ngày giờ đo</th><th>Lý do đo</th><th>Ghi chú</th><th>Thao tác</th></tr>' +
-    tempItems.map((it, idx) => editingTempId === it.tempId
-      ? `<tr><td>${idx + 1}</td><td>${esc(it.station)}</td><td>${esc(it.type)}</td><td>${esc(it.link)}</td><td><b>${esc(it.fiber)}</b></td><td><input id="ed_val_${it.tempId}" class="inline-edit" value="${esc(it.value)}"></td><td><input id="ed_dt_${it.tempId}" class="inline-edit" type="datetime-local" value="${esc(it.measuredAt)}"></td><td><select id="ed_rs_${it.tempId}" class="inline-edit">${reasons.map(r => `<option value="${esc(r)}" ${r === it.reason ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></td><td><input id="ed_nt_${it.tempId}" class="inline-edit" value="${esc(it.note)}"></td><td style="white-space:nowrap;"><button type="button" class="mini-btn" onclick="commitEditTemp('${it.tempId}')">Xong</button><button type="button" class="secondary mini-btn" onclick="cancelEditTemp()">Hủy</button></td></tr>`
-      : `<tr><td>${idx + 1}</td><td>${esc(it.station)}</td><td>${esc(it.type)}</td><td>${esc(it.link)}</td><td><b>${esc(it.fiber)}</b></td><td><b>${esc(it.value)}</b></td><td>${esc(it.measuredAt.replace('T', ' '))}</td><td>${esc(it.reason)}</td><td>${esc(it.note)}</td><td style="white-space:nowrap;"><button type="button" class="secondary mini-btn" onclick="startEditTemp('${it.tempId}')">Sửa</button><button type="button" class="danger mini-btn" onclick="removeTempItem('${it.tempId}')">Xóa</button></td></tr>`
-    ).join('') + '</table>';
-}
-
-function startEditTemp(id) { editingTempId = id; renderTempList(); }
-function cancelEditTemp() { editingTempId = null; renderTempList(); }
-function commitEditTemp(id) {
-  const it = tempItems.find(x => x.tempId === id); if (!it) return;
-  const val = ($(`ed_val_${id}`).value || '').trim(); if (!val) return msg('Giá trị đo không được để trống.', true);
-  it.value = val; it.measuredAt = $(`ed_dt_${id}`).value || nowLocalInputValue_();
-  it.reason = $(`ed_rs_${id}`).value || 'Đo bảo dưỡng'; it.note = $(`ed_nt_${id}`).value || '';
-  editingTempId = null; saveTempStorage_(); renderTempList(); msg(`Đã cập nhật sợi ${it.fiber} trong danh sách tạm.`);
-}
-function removeTempItem(id) { tempItems = tempItems.filter(x => x.tempId !== id); if (editingTempId === id) editingTempId = null; saveTempStorage_(); renderTempList(); }
-function clearTempList() { if (!tempItems.length) return; tempItems = []; editingTempId = null; saveTempStorage_(); renderTempList(); msg('Đã xóa toàn bộ danh sách tạm.'); }
-
-function saveAllTemp() {
-  if (!tempItems.length) return;
-  const payloadItems = tempItems.map(it => ({
-    station: it.station, type: it.type, link: it.link, fiber: it.fiber,
-    measuredAt: it.measuredAt, reason: it.reason, note: it.note,
-    metrics: [{ name: METRIC_NAME, value: it.value, unit: '' }]
-  }));
-  $('saveAllTempBtn').disabled = true;
-  call('saveMeasurementsBatch', { items: payloadItems }, r => {
-    tempItems = []; editingTempId = null; saveTempStorage_(); renderTempList();
-    msg(`Đã lưu ${r.total} sợi vào ĐO CÁP (thêm mới: ${r.insertedCount}, ghi đè: ${r.updatedCount}).`);
-    call('getInitData', null, d => { if (d.success) init = d; populateFiberSelect(fibers, selected ? selected.fiber : ''); renderFibers(fibers); });
-    if (selected) { call('getLatest', filter(), d => { latest = d; renderLatest(d); }); loadHistory(); }
-  }, () => { $('saveAllTempBtn').disabled = tempItems.length === 0; });
+  let a = Number(String(oldVal).replace(',', '.'));
+  let b = Number(String(newVal).replace(',', '.'));
+  let diff = Number.isFinite(a) && Number.isFinite(b) ? b - a : null;
+  let s = diff === null ? 'Không tính được' : (diff > 0 ? '+' : '') + diff.toFixed(3);
+  return `<table style="margin-top:12px;">
+    <tr><th>Lần trước</th><th>Lần mới</th><th>Chênh lệch</th></tr>
+    <tr>
+      <td>${esc(oldVal)}</td>
+      <td>${esc(newVal)}</td>
+      <td class="${diff > 0 ? 'delta-up' : diff < 0 ? 'delta-down' : ''}">${esc(s)}</td>
+    </tr>
+  </table>`;
 }
 
 function save() {
-  if (!selected) return msg('Hãy chọn sợi trước khi lưu.', true);
-  const val = $('measureValue').value.trim(); if (!val) return msg('Vui lòng nhập hoặc đọc giá trị đo.', true);
-  const measuredAt = $('measureDate').value || nowLocalInputValue_(); const reason = $('reason').value || 'Đo bảo dưỡng';
-  const previous = latest; $('saveBtn').disabled = true;
-  call('saveMeasurement', { ...filter(), metrics: [{ name: METRIC_NAME, value: val, unit: '' }], measuredAt, reason, note: $('note').value }, r => {
-    msg(r.updated ? 'Đã ghi đè giá trị mới vào ĐO CÁP!' : 'Đã lưu bản ghi đo mới vào ĐO CÁP!');
-    clearFormInputs_();
-    call('getLatest', filter(), d => { latest = d; renderLatest(d); $('latest').insertAdjacentHTML('beforeend', compare(val, previous && previous.metrics)); });
-    call('getInitData', null, d => { if (d.success) init = d; populateFiberSelect(fibers, selected ? selected.fiber : ''); renderFibers(fibers); });
-    loadHistory(); $('saveBtn').disabled = false;
+  if (!selected) {
+    msg('Hãy chọn sợi trước khi lưu.', true);
+    return;
+  }
+  const val = $('measureValue').value.trim();
+  if (!val) {
+    msg('Vui lòng nhập hoặc đọc giá trị đo.', true);
+    return;
+  }
+  const routeName = $('routeName').value || selected.routeName || buildFallbackRouteName_(selected) || '';
+  const measuredAt = $('measureDate').value || nowLocalInputValue_();
+  const reason = $('reason').value || 'Đo bảo dưỡng';
+  const metrics = [{ name: METRIC_NAME, value: val, unit: '' }];
+  const previous = latest;
+  $('saveBtn').disabled = true;
+  call('saveMeasurement', { ...filter(), routeName, metrics, measuredAt, reason, note: $('note').value }, r => {
+    msg(r.updated ? 'Đã ghi đè giá trị mới vào ĐO CÁP (cùng ngày, cùng email và cùng lý do đo)!' : 'Đã lưu bản ghi đo mới vào ĐO CÁP!');
+    $('measureValue').value = '';
+    $('note').value = '';
+    $('reason').value = 'Đo bảo dưỡng';
+    $('cameraInput').value = '';
+    $('previewImg').style.display = 'none';
+    $('ocrBtn').disabled = true;
+    $('ocrStatus').textContent = '';
+    photoPayload = null;
+    setDefaultMeasureDate();
+    call('getLatest', filter(), d => {
+      latest = d;
+      renderLatest(d);
+      $('latest').insertAdjacentHTML('beforeend', compare(val, previous && previous.metrics));
+    });
+    call('getInitData', null, d => {
+      if (d.success) init = d;
+      populateFiberSelect(fibers, selected ? selected.fiber : '');
+      renderFibers(fibers);
+    });
+    loadHistory();
+    $('saveBtn').disabled = false;
   }, () => { $('saveBtn').disabled = false; });
 }
 
 function loadHistory() {
   if (!selected) return;
   call('getHistory', filter(), rows => {
-    $('history').innerHTML = rows.length
-      ? '<table><tr><th>Thời gian</th><th>Giá trị</th><th>Lý do đo</th><th>Người đo</th><th>Ghi chú</th></tr>' + rows.map(r => `<tr><td>${new Date(r.time).toLocaleString('vi-VN')}</td><td><b>${esc((r.metrics && r.metrics[0] && r.metrics[0].value) || '—')}</b></td><td>${esc(r.reason || 'Đo bảo dưỡng')}</td><td>${esc(r.email || '')}</td><td>${esc(r.note || '')}</td></tr>`).join('') + '</table>'
-      : 'Chưa có lịch sử đo cho sợi này.';
+    $('history').innerHTML = rows.length ?
+      '<table><tr><th>Thời gian</th><th>Tên tuyến quy định</th><th>Giá trị</th><th>Lý do đo</th><th>Người đo</th><th>Ghi chú</th></tr>' +
+      rows.map(r => {
+        const val = (r.metrics && r.metrics.length) ? r.metrics.map(m => esc(m.value)).join(', ') : '—';
+        return `<tr>
+          <td>${new Date(r.time).toLocaleString('vi-VN')}</td>
+          <td>${esc(r.routeName || selected.routeName || buildFallbackRouteName_(selected) || '—')}</td>
+          <td><b>${val}</b></td>
+          <td>${esc(r.reason || 'Đo bảo dưỡng')}</td>
+          <td>${esc(r.email || '')}</td>
+          <td>${esc(r.note || '')}</td>
+        </tr>`;
+      }).join('') + '</table>' :
+      'Chưa có lịch sử đo cho sợi này.';
   });
 }
 
-function getSelectedValues(selectEl) { return [...selectEl.selectedOptions].map(o => o.value).filter(Boolean); }
-function fillMultiSelect(el, arr) {
-  const prev = new Set(getSelectedValues(el));
-  el.innerHTML = arr.map(v => `<option value="${esc(v)}" ${prev.has(v) ? 'selected' : ''}>${esc(v)}</option>`).join('');
-}
-
-function scheduleStatsRun(delay = 200) { clearTimeout(statsTimer); statsTimer = setTimeout(runStats, delay); }
-
-function initStatsFilters() {
-  if (!init) return;
-  fillMultiSelect($('stStation'), init.stations || []);
-  const today = nowLocalInputValue_().slice(0, 10);
-  if (!$('stFrom').value) $('stFrom').value = today;
-  if (!$('stTo').value) $('stTo').value = today;
-
-  if (!statsFiltersBound) {
-    $('stFrom').addEventListener('change', () => scheduleStatsRun(120));
-    $('stTo').addEventListener('change', () => scheduleStatsRun(120));
-    $('stStation').addEventListener('change', async () => { await syncStatsCascade(); scheduleStatsRun(200); });
-    $('stType').addEventListener('change', async () => { await syncStatsCascade(); scheduleStatsRun(200); });
-    $('stLink').addEventListener('change', () => scheduleStatsRun(120));
-    statsFiltersBound = true;
+$('stStation').onchange = () => {
+  opts($('stType'), [], '-- Tất cả loại cáp --');
+  $('stType').disabled = !$('stStation').value;
+  if ($('stStation').value) {
+    call('getOptions', { station: $('stStation').value }, d => {
+      opts($('stType'), d.types, '-- Tất cả loại cáp --');
+    });
   }
-  syncStatsCascade().then(runStats);
-}
+};
 
-async function syncStatsCascade() {
-  const stations = getSelectedValues($('stStation'));
-  const prevTypes = getSelectedValues($('stType'));
-  if (!stations.length) { fillMultiSelect($('stType'), []); fillMultiSelect($('stLink'), []); return; }
-
-  const typeSet = new Set();
-  const stRes = await Promise.all(stations.map(st => callPromise('getOptions', { station: st }).catch(() => ({ types: [] }))));
-  stRes.forEach(d => (d.types || []).forEach(t => typeSet.add(t)));
-  const sortedTypes = [...typeSet].sort();
-  fillMultiSelect($('stType'), sortedTypes);
-
-  const activeTypes = prevTypes.length ? prevTypes.filter(t => sortedTypes.includes(t)) : sortedTypes;
-  if (!activeTypes.length) { fillMultiSelect($('stLink'), []); return; }
-
-  const linkSet = new Set();
-  const calls = [];
-  stations.forEach(st => activeTypes.forEach(tp => calls.push(callPromise('getOptions', { station: st, type: tp }).catch(() => ({ links: [] })))));
-  const lnRes = await Promise.all(calls);
-  lnRes.forEach(d => (d.links || []).forEach(l => linkSet.add(l)));
-  fillMultiSelect($('stLink'), [...linkSet].sort());
-}
-
-function clearStatsFilter() {
-  $('stFrom').value = ''; $('stTo').value = '';
-  [$('stStation'), $('stType'), $('stLink')].forEach(el => [...el.options].forEach(o => (o.selected = false)));
-  fillMultiSelect($('stType'), []); fillMultiSelect($('stLink'), []);
-  runStats();
-}
-
-function runStats() {
-  const seq = ++statsReqSeq;
-  const payload = {
-    fromDate: $('stFrom').value, toDate: $('stTo').value,
-    stations: getSelectedValues($('stStation')), types: getSelectedValues($('stType')), links: getSelectedValues($('stLink'))
+function statsFilter_() {
+  return {
+    station: $('stStation').value,
+    type: $('stType').value,
+    fromDate: $('stFrom').value,
+    toDate: $('stTo').value
   };
-  $('statsSummary').className = 'status muted';
-  $('statsSummary').textContent = 'Đang tổng hợp dữ liệu bảo dưỡng...';
+}
 
-  call('getMaintenanceStats', payload, d => {
-    if (seq !== statsReqSeq) return;
-    lastStatsRows = d.rows || [];
-    $('exportExcelBtn').disabled = lastStatsRows.length === 0;
-    $('statsSummary').className = 'status status-success';
-    $('statsSummary').innerHTML = `<b>Tổng lần đo BD:</b> ${d.totalRecords} &middot; <b>Số sợi đã đo:</b> ${d.uniqueFibers} &middot; <b>Trung bình:</b> ${d.avgValue ?? '—'} &middot; <b>Min/Max:</b> ${d.minValue ?? '—'} / ${d.maxValue ?? '—'}`;
-    if (!lastStatsRows.length) { $('statsTable').innerHTML = '<div class="muted">Không có bản ghi đo bảo dưỡng khớp điều kiện.</div>'; return; }
-    $('statsTable').innerHTML =
-      '<table><tr><th>STT</th><th>Thời gian</th><th>Trạm</th><th>Loại cáp</th><th>Link</th><th>Sợi</th><th>Giá trị đo</th><th>Người đo</th><th>Ghi chú</th></tr>' +
-      lastStatsRows.map((r, i) => `<tr><td>${i + 1}</td><td>${r.time ? new Date(r.time).toLocaleString('vi-VN') : '—'}</td><td>${esc(r.station)}</td><td>${esc(r.type)}</td><td>${esc(r.link)}</td><td>${esc(r.fiber)}</td><td><b>${esc(r.value)}</b></td><td>${esc(r.email || r.actor || '')}</td><td>${esc(r.note || '')}</td></tr>`).join('') + '</table>';
-  }, errMsg => {
-    if (seq !== statsReqSeq) return;
-    $('statsSummary').className = 'status status-error';
-    $('statsSummary').textContent = 'Lỗi tải thống kê: ' + errMsg;
+function runMaintenanceStats() {
+  call('getMaintenanceStats', statsFilter_(), res => {
+    const sum = $('stSummary');
+    sum.style.display = 'grid';
+    sum.innerHTML = `
+      <div class="stat-card"><div class="k">Tổng lượt đo BD</div><div class="v">${res.totalRecords}</div></div>
+      <div class="stat-card"><div class="k">Số sợi đã đo</div><div class="v">${res.uniqueFibers}</div></div>
+      <div class="stat-card"><div class="k">Giá trị TB</div><div class="v">${res.avgValue ?? '—'}</div></div>
+      <div class="stat-card"><div class="k">Nhỏ nhất</div><div class="v">${res.minValue ?? '—'}</div></div>
+      <div class="stat-card"><div class="k">Lớn nhất</div><div class="v">${res.maxValue ?? '—'}</div></div>`;
+
+    $('stTable').innerHTML = res.rows.length ?
+      '<table><tr><th>Thời gian</th><th>Trạm</th><th>Loại cáp</th><th>Link</th><th>Sợi</th><th>Tên tuyến quy định</th><th>Giá trị</th><th>Người đo</th><th>Ghi chú</th></tr>' +
+      res.rows.map(r => `<tr>
+        <td>${r.time ? new Date(r.time).toLocaleString('vi-VN') : '—'}</td>
+        <td>${esc(r.station)}</td>
+        <td>${esc(r.type)}</td>
+        <td>${esc(r.link)}</td>
+        <td><b>${esc(r.fiber)}</b></td>
+        <td>${esc(r.routeName || '—')}</td>
+        <td><b>${esc(r.value)}</b></td>
+        <td>${esc(r.email || r.actor || '')}</td>
+        <td>${esc(r.note || '')}</td>
+      </tr>`).join('') + '</table>' :
+      '<div class="muted">Không có dữ liệu đo bảo dưỡng khớp bộ lọc.</div>';
   });
 }
 
-function exportStatsExcel() {
-  if (!lastStatsRows.length) return;
-  const rows = lastStatsRows.map((r, i) => ({
-    'STT': i + 1, 'Thời gian': r.time ? new Date(r.time).toLocaleString('vi-VN') : '',
-    'Trạm quản lý': r.station, 'Loại cáp (Tuyến cáp)': r.type, 'Link': r.link, 'Sợi': r.fiber,
-    'Giá trị đo': r.value, 'Lý do đo': r.reason, 'Người đo': r.email || r.actor || '', 'Ghi chú': r.note || ''
-  }));
-  const stamp = new Date().toISOString().slice(0, 10);
-  if (window.XLSX) {
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'ThongKe_DoBD');
-    XLSX.writeFile(wb, `Bao_cao_do_bao_duong_${stamp}.xlsx`);
-    msg('Đã xuất file Excel (.xlsx).');
-  } else {
-    const headers = Object.keys(rows[0]);
-    const csv = [headers.join(',')].concat(rows.map(o => headers.map(h => `"${String(o[h] ?? '').replace(/"/g, '""')}"`).join(','))).join('\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' }));
-    a.download = `Bao_cao_do_bao_duong_${stamp}.csv`;
-    a.click();
-    msg('Đã xuất file CSV.');
-  }
+function exportMaintenance() {
+  call('exportMaintenanceToSheet', statsFilter_(), res => {
+    const st = $('stStatus');
+    st.style.display = 'block';
+    st.className = 'status status-success';
+    st.innerHTML = `Đã xuất ${res.count} dòng sang sheet <b>${esc(res.sheetName)}</b>.`;
+  });
 }
 
-function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
 boot();
 </script>
 </body>
