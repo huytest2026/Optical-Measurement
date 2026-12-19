@@ -216,9 +216,19 @@
 <script>
 let init = null, fibers = [], routeNames = [], selected = null, latest = null, photoPayload = null;
 let queueItems = [];
+const API_URL = 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec';
+const EMAIL_KEY = 'fiber_measure_user_email_v1';
 const QUEUE_KEY = 'fiber_measure_queue_v1';
 const METRIC_NAME = 'Giá trị đo';
 const $ = id => document.getElementById(id);
+
+function getUserEmail_() {
+  try { return (localStorage.getItem(EMAIL_KEY) || '').trim(); } catch (e) { return ''; }
+}
+
+function setUserEmail_(email) {
+  try { localStorage.setItem(EMAIL_KEY, String(email || '').trim()); } catch (e) {}
+}
 
 function switchTab(tab) {
   const isMeasure = tab === 'measure';
@@ -244,14 +254,28 @@ function isMeasuredToday_(key) {
 }
 
 function call(fn, arg, ok, onErr) {
-  google.script.run
-    .withSuccessHandler(ok)
-    .withFailureHandler(e => {
+  const payload = Object.assign({}, arg || {});
+  const userEmail = payload.userEmail || getUserEmail_() || (init && init.user && init.user.email) || '';
+  delete payload.userEmail;
+
+  fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: fn, payload, userEmail })
+  })
+    .then(async res => {
+      const text = await res.text();
+      let json;
+      try { json = JSON.parse(text); } catch (e) { throw new Error('Phản hồi không phải JSON: ' + text.slice(0, 160)); }
+      if (!res.ok || !json.ok) throw new Error((json && json.error) || ('HTTP ' + res.status));
+      return json.data;
+    })
+    .then(ok)
+    .catch(e => {
       const m = e.message || String(e);
       msg(m, true);
       if (onErr) onErr(m);
-    })
-    [fn](arg);
+    });
 }
 
 function msg(s, isError = false) {
@@ -280,9 +304,7 @@ function buildFallbackRouteName_(fiberObj) {
   const type = String($('type').value || '').trim();
   const link = String($('link').value || '').trim();
   const cableNo = String(f.cableNo || '').trim();
-  if (type && link && cableNo) {
-    return `${type} ${link}.${cableNo.padStart(2, '0')}`;
-  }
+  if (type && link && cableNo) return `${type} ${link}.${cableNo.padStart(2, '0')}`;
   const fiberNum = String(f.fiber || $('fiber').value || '').replace(/^S/i, '').replace(/\(.*\)/, '').trim();
   if (!type || !link || !fiberNum) return '';
   return `${type} ${link}.${fiberNum.padStart(2, '0')}`;
@@ -298,9 +320,7 @@ function populateRouteSelect(optionsArr, selectedValue = '') {
   const list = [...set].sort();
   opts(el, list, '-- Chọn hoặc tự điền Tên tuyến quy định --');
   el.disabled = !selected && !list.length;
-  if (selectedValue && [...el.options].some(o => o.value === selectedValue)) {
-    el.value = selectedValue;
-  }
+  if (selectedValue && [...el.options].some(o => o.value === selectedValue)) el.value = selectedValue;
 }
 
 function autoFillRouteName(forceSelect = false) {
@@ -313,9 +333,7 @@ function autoFillRouteName(forceSelect = false) {
     opt.textContent = candidate;
     el.appendChild(opt);
   }
-  if (forceSelect || !el.value) {
-    el.value = candidate;
-  }
+  if (forceSelect || !el.value) el.value = candidate;
 }
 
 function populateFiberSelect(arr, keepValue = '') {
@@ -325,7 +343,6 @@ function populateFiberSelect(arr, keepValue = '') {
   o.value = '';
   o.textContent = '-- Chọn sợi --';
   el.appendChild(o);
-
   arr.forEach(f => {
     const x = document.createElement('option');
     const doneToday = isMeasuredToday_(f.key);
@@ -369,37 +386,27 @@ function detectStationByGps(silentIfDenied = false) {
   navigator.geolocation.getCurrentPosition(
     pos => {
       const { latitude, longitude } = pos.coords;
-      google.script.run
-        .withSuccessHandler(res => {
-          btn.disabled = false;
-          btn.textContent = 'GPS';
-          if (!res || !res.station) return;
-          if (res.withinRadius) {
-            selectStationProgrammatically(
-              res.station,
-              `Tự động chọn trạm ${res.station} theo GPS (cách ${res.distanceKm} km, bán kính ${res.radiusKm} km).`
-            );
-            msg(`Đã tự động chọn trạm ${res.station} (${res.distanceKm} km).`);
-          } else {
-            msg(`Trạm gần nhất là ${res.station} (${res.distanceKm} km, vượt bán kính ${res.radiusKm} km) — hãy kiểm tra lại nếu cần.`, true);
-            if (!$('station').value) {
-              selectStationProgrammatically(res.station);
-            }
-          }
-        })
-        .withFailureHandler(e => {
-          btn.disabled = false;
-          btn.textContent = 'GPS';
-          if (!silentIfDenied) msg(e.message || String(e), true);
-        })
-        .findNearestStation(latitude, longitude);
+      call('findNearestStation', { lat: latitude, lng: longitude }, res => {
+        btn.disabled = false;
+        btn.textContent = 'GPS';
+        if (!res || !res.station) return;
+        if (res.withinRadius) {
+          selectStationProgrammatically(res.station, `Tự động chọn trạm ${res.station} theo GPS (cách ${res.distanceKm} km, bán kính ${res.radiusKm} km).`);
+          msg(`Đã tự động chọn trạm ${res.station} (${res.distanceKm} km).`);
+        } else {
+          msg(`Trạm gần nhất là ${res.station} (${res.distanceKm} km, vượt bán kính ${res.radiusKm} km) — hãy kiểm tra lại nếu cần.`, true);
+          if (!$('station').value) selectStationProgrammatically(res.station);
+        }
+      }, e => {
+        btn.disabled = false;
+        btn.textContent = 'GPS';
+        if (!silentIfDenied) msg(e, true);
+      });
     },
     err => {
       btn.disabled = false;
       btn.textContent = 'GPS';
-      if (!silentIfDenied) {
-        msg('Không lấy được vị trí GPS: ' + (err.message || 'Vui lòng cấp quyền vị trí hoặc chọn trạm thủ công.'), true);
-      }
+      if (!silentIfDenied) msg('Không lấy được vị trí GPS: ' + (err.message || 'Vui lòng cấp quyền vị trí.'), true);
     },
     { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
   );
@@ -409,9 +416,7 @@ function loadQueueFromStorage() {
   try {
     queueItems = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
     if (!Array.isArray(queueItems)) queueItems = [];
-  } catch (e) {
-    queueItems = [];
-  }
+  } catch (e) { queueItems = []; }
   renderQueue();
 }
 
@@ -430,15 +435,9 @@ function renderQueue() {
   }
   $('queueBox').innerHTML = '<div class="table-wrap"><table><tr><th>STT</th><th>Trạm</th><th>Loại cáp</th><th>Link</th><th>Sợi</th><th>Tên tuyến quy định</th><th>Giá trị</th><th>Lý do</th><th></th></tr>' +
     queueItems.map((it, idx) => `<tr>
-      <td>${idx + 1}</td>
-      <td>${esc(it.station)}</td>
-      <td>${esc(it.type)}</td>
-      <td>${esc(it.link)}</td>
-      <td><b>${esc(it.fiber)}</b></td>
-      <td>${esc(it.routeName || '—')}</td>
-      <td><b>${esc(it.metrics[0].value)}</b></td>
-      <td>${esc(it.reason)}</td>
-      <td><button type="button" class="danger" onclick="removeQueueItem(${idx})">Xóa</button></td>
+      <td>${idx + 1}</td><td>${esc(it.station)}</td><td>${esc(it.type)}</td><td>${esc(it.link)}</td>
+      <td><b>${esc(it.fiber)}</b></td><td>${esc(it.routeName || '—')}</td><td><b>${esc(it.metrics[0].value)}</b></td>
+      <td>${esc(it.reason)}</td><td><button type="button" class="danger" onclick="removeQueueItem(${idx})">Xóa</button></td>
     </tr>`).join('') + '</table></div>';
 }
 
@@ -447,55 +446,46 @@ function addToQueue() {
   const val = $('measureValue').value.trim();
   if (!val) { msg('Vui lòng nhập hoặc đọc giá trị đo.', true); return; }
   const routeName = $('routeName').value || selected.routeName || buildFallbackRouteName_(selected) || '';
-  const item = {
-    station: $('station').value,
-    type: $('type').value,
-    link: $('link').value,
-    fiber: $('fiber').value,
-    routeName,
-    metrics: [{ name: METRIC_NAME, value: val, unit: '' }],
+  const fiberLabel = $('fiber').value;
+  queueItems.push({
+    station: $('station').value, type: $('type').value, link: $('link').value, fiber: fiberLabel,
+    routeName, metrics: [{ name: METRIC_NAME, value: val, unit: '' }],
     measuredAt: $('measureDate').value || nowLocalInputValue_(),
-    reason: $('reason').value || 'Đo bảo dưỡng',
-    note: $('note').value || ''
-  };
-  queueItems.push(item);
+    reason: $('reason').value || 'Đo bảo dưỡng', note: $('note').value || ''
+  });
   syncQueueStorage();
-  $('measureValue').value = '';
-  $('note').value = '';
-  $('cameraInput').value = '';
-  $('previewImg').style.display = 'none';
-  $('ocrBtn').disabled = true;
-  $('ocrStatus').textContent = '';
+  $('measureValue').value = ''; $('note').value = ''; $('cameraInput').value = '';
+  $('previewImg').style.display = 'none'; $('ocrBtn').disabled = true; $('ocrStatus').textContent = '';
   photoPayload = null;
   setDefaultMeasureDate();
-  msg(`Đã thêm sợi ${item.fiber} (${routeName || item.link}) vào danh sách tạm.`);
+  msg(`Đã thêm sợi ${fiberLabel} vào danh sách tạm.`);
 }
 
-function removeQueueItem(idx) {
-  queueItems.splice(idx, 1);
-  syncQueueStorage();
-}
-
-function clearQueue() {
-  queueItems = [];
-  syncQueueStorage();
-}
+function removeQueueItem(idx) { queueItems.splice(idx, 1); syncQueueStorage(); }
+function clearQueue() { queueItems = []; syncQueueStorage(); }
 
 function saveBatch() {
   if (!queueItems.length) return;
+  const email = promptEmailIfMissing_();
+  if (!email) return;
   $('saveBatchBtn').disabled = true;
-  const emailHint = (init && init.user && init.user.email) || '';
-  call('saveMeasurementsBatch', { items: queueItems, userEmail: emailHint }, res => {
+  call('saveMeasurementsBatch', { items: queueItems, userEmail: email }, res => {
     const okList = Array.isArray(res) ? res : (res.results || []);
     msg(`Đã lưu thành công ${okList.length || queueItems.length} bản ghi từ danh sách tạm vào ĐO CÁP!`);
     clearQueue();
-    call('getInitData', null, d => {
-      if (d.success) init = d;
-      populateFiberSelect(fibers, selected ? selected.fiber : '');
-      renderFibers(fibers);
-    });
+    call('getInitData', null, d => { if (d.success) init = d; populateFiberSelect(fibers, selected ? selected.fiber : ''); renderFibers(fibers); });
     if (selected) loadHistory();
   }, () => { $('saveBatchBtn').disabled = false; });
+}
+
+function promptEmailIfMissing_() {
+  let email = getUserEmail_() || (init && init.user && init.user.email) || '';
+  if (!email) {
+    email = (window.prompt('Nhập Useremail (đã cấp quyền trong PHAN_QUYEN) để lưu:') || '').trim();
+    if (email) setUserEmail_(email);
+  }
+  if (!email) msg('Cần nhập Useremail để ghi dữ liệu vào Google Sheets.', true);
+  return email;
 }
 
 function boot() {
@@ -503,21 +493,30 @@ function boot() {
   loadQueueFromStorage();
   call('getInitData', null, d => {
     if (!d.success) {
-      $('userLine').innerHTML = `<span style="color:#ef4444; font-weight:bold;">Lỗi kết nối sheet: ${d.error}</span>`;
+      $('userLine').innerHTML = `<span style="color:#ef4444; font-weight:bold;">Lỗi kết nối sheet: ${esc(d.error)}</span>`;
       opts($('station'), [], '-- Lỗi dữ liệu --');
       return;
     }
     init = d;
-    $('userLine').innerHTML = `<b>Tài khoản:</b> ${d.user.email || 'Không xác định'} &middot; <b>Quyền:</b> ${d.user.role} &middot; <b>Bảng nguồn:</b> ${d.sheetName} &middot; <b>Ghi vào:</b> ${d.targetSheet} (${d.totalFibers} sợi)`;
+    const savedEmail = getUserEmail_();
+    const displayEmail = d.user.email || savedEmail || 'Chưa nhập email';
+    $('userLine').innerHTML = `<b>Tài khoản:</b> ${esc(displayEmail)} &middot; <b>Quyền:</b> ${esc(d.user.role)} &middot; <b>Bảng nguồn:</b> ${esc(d.sheetName)} &middot; <b>Ghi vào:</b> ${esc(d.targetSheet)} (${d.totalFibers} sợi) <button type="button" class="secondary mini-btn" onclick="changeEmail()">Đổi email</button>`;
     opts($('station'), d.stations, '-- Chọn trạm --');
     opts($('stStation'), d.stations, '-- Tất cả trạm --');
     populateRouteSelect(d.allRouteNames || [], '');
     $('routeName').disabled = true;
-    const canWrite = ['ADMIN', 'MANAGER', 'TECH'].includes(d.user.role);
+    const canWrite = ['ADMIN', 'MANAGER', 'TECH'].includes(d.user.role) || Boolean(savedEmail);
     $('saveBtn').disabled = !canWrite;
     $('addQueueBtn').disabled = !canWrite;
     detectStationByGps(true);
+  }, err => {
+    $('userLine').innerHTML = `<span style="color:#ef4444; font-weight:bold;">Lỗi tải dữ liệu: ${esc(err)}</span>`;
   });
+}
+
+function changeEmail() {
+  const next = (window.prompt('Nhập Useremail:', getUserEmail_()) || '').trim();
+  if (next) { setUserEmail_(next); boot(); }
 }
 
 function handlePhoto(event) {
@@ -526,112 +525,62 @@ function handlePhoto(event) {
   const reader = new FileReader();
   reader.onload = () => {
     const dataUrl = String(reader.result || '');
-    const base64 = dataUrl.split(',')[1] || '';
-    photoPayload = { base64, mimeType: file.type || 'image/jpeg' };
-    const img = $('previewImg');
-    img.src = dataUrl;
-    img.style.display = 'inline-block';
-    $('ocrBtn').disabled = false;
-    $('ocrStatus').textContent = 'Đang gửi ảnh cho AI...';
+    photoPayload = { base64: dataUrl.split(',')[1] || '', mimeType: file.type || 'image/jpeg' };
+    const img = $('previewImg'); img.src = dataUrl; img.style.display = 'inline-block';
+    $('ocrBtn').disabled = false; $('ocrStatus').textContent = 'Đang gửi ảnh cho AI...';
     runOcr();
   };
   reader.readAsDataURL(file);
 }
 
 function runOcr() {
-  if (!photoPayload) {
-    msg('Hãy chụp hoặc chọn ảnh trước.', true);
-    return;
-  }
-  $('ocrBtn').disabled = true;
-  $('ocrStatus').textContent = 'AI đang đọc giá trị...';
-  google.script.run
-    .withSuccessHandler(res => {
-      $('measureValue').value = res.value || '';
-      $('ocrStatus').textContent = `AI đọc: ${res.value} (có thể sửa tay)`;
-      $('ocrBtn').disabled = false;
-      msg(`Đã lấy giá trị từ ảnh: ${res.value}`);
-    })
-    .withFailureHandler(e => {
-      const m = e.message || String(e);
-      $('ocrStatus').textContent = 'Không đọc được ảnh, hãy nhập tay.';
-      $('ocrBtn').disabled = false;
-      msg(m, true);
-    })
-    .extractMeasurementFromImage(photoPayload.base64, photoPayload.mimeType);
+  if (!photoPayload) { msg('Hãy chụp hoặc chọn ảnh trước.', true); return; }
+  $('ocrBtn').disabled = true; $('ocrStatus').textContent = 'AI đang đọc giá trị...';
+  call('extractMeasurementFromImage', photoPayload, res => {
+    $('measureValue').value = res.value || '';
+    $('ocrStatus').textContent = `AI đọc: ${res.value} (có thể sửa tay)`;
+    $('ocrBtn').disabled = false;
+    msg(`Đã lấy giá trị từ ảnh: ${res.value}`);
+  }, e => {
+    $('ocrStatus').textContent = 'Không đọc được ảnh, hãy nhập tay.';
+    $('ocrBtn').disabled = false;
+    msg(e, true);
+  });
 }
 
 $('station').onchange = () => {
-  opts($('type'), [], '-- Chọn loại cáp --');
-  opts($('link'), [], '-- Chọn Link --');
-  populateFiberSelect([]);
-  routeNames = [];
-  populateRouteSelect([], '');
-  $('routeName').disabled = true;
-  $('type').disabled = !$('station').value;
-  $('link').disabled = true;
-  $('fiber').disabled = true;
-  $('fiberList').style.display = 'none';
-  selected = null;
-  resetPanels();
-  if ($('station').value) {
-    call('getOptions', { station: $('station').value }, d => {
-      opts($('type'), d.types, '-- Chọn loại cáp --');
-      routeNames = d.routeNames || [];
-    });
-  }
+  opts($('type'), [], '-- Chọn loại cáp --'); opts($('link'), [], '-- Chọn Link --'); populateFiberSelect([]);
+  routeNames = []; populateRouteSelect([], ''); $('routeName').disabled = true;
+  $('type').disabled = !$('station').value; $('link').disabled = true; $('fiber').disabled = true;
+  $('fiberList').style.display = 'none'; selected = null; resetPanels();
+  if ($('station').value) call('getOptions', { station: $('station').value }, d => { opts($('type'), d.types, '-- Chọn loại cáp --'); routeNames = d.routeNames || []; });
 };
 
 $('type').onchange = () => {
-  opts($('link'), [], '-- Chọn Link --');
-  populateFiberSelect([]);
-  routeNames = [];
-  populateRouteSelect([], '');
-  $('routeName').disabled = true;
-  $('link').disabled = !$('type').value;
-  $('fiber').disabled = true;
-  $('fiberList').style.display = 'none';
-  selected = null;
-  resetPanels();
-  if ($('type').value) {
-    call('getOptions', { station: $('station').value, type: $('type').value }, d => {
-      opts($('link'), d.links, '-- Chọn Link --');
-      routeNames = d.routeNames || [];
-    });
-  }
+  opts($('link'), [], '-- Chọn Link --'); populateFiberSelect([]);
+  routeNames = []; populateRouteSelect([], ''); $('routeName').disabled = true;
+  $('link').disabled = !$('type').value; $('fiber').disabled = true;
+  $('fiberList').style.display = 'none'; selected = null; resetPanels();
+  if ($('type').value) call('getOptions', { station: $('station').value, type: $('type').value }, d => { opts($('link'), d.links, '-- Chọn Link --'); routeNames = d.routeNames || []; });
 };
 
 $('link').onchange = () => {
-  populateFiberSelect([]);
-  routeNames = [];
-  populateRouteSelect([], '');
-  $('routeName').disabled = true;
-  $('fiber').disabled = !$('link').value;
-  selected = null;
-  resetPanels();
+  populateFiberSelect([]); routeNames = []; populateRouteSelect([], ''); $('routeName').disabled = true;
+  $('fiber').disabled = !$('link').value; selected = null; resetPanels();
   if ($('link').value) {
     call('getOptions', filter(), d => {
-      fibers = d.fibers;
-      routeNames = d.routeNames || [];
-      populateFiberSelect(fibers);
-      renderFibers(fibers);
-      populateRouteSelect(routeNames, routeNames[0] || '');
-      $('routeName').disabled = false;
+      fibers = d.fibers; routeNames = d.routeNames || [];
+      populateFiberSelect(fibers); renderFibers(fibers);
+      populateRouteSelect(routeNames, routeNames[0] || ''); $('routeName').disabled = false;
     });
   }
 };
 
-$('fiber').onchange = () => {
-  selectFiber(fibers.find(x => x.fiber === $('fiber').value));
-};
+$('fiber').onchange = () => selectFiber(fibers.find(x => x.fiber === $('fiber').value));
 
 function renderFibers(arr) {
-  const box = $('fiberList');
-  box.innerHTML = '';
-  if (!arr.length) {
-    box.style.display = 'none';
-    return;
-  }
+  const box = $('fiberList'); box.innerHTML = '';
+  if (!arr.length) { box.style.display = 'none'; return; }
   box.style.display = 'flex';
   arr.forEach(f => {
     const done = Boolean(init && init.measuredKeys.includes(f.key));
@@ -640,56 +589,30 @@ function renderFibers(arr) {
     b.type = 'button';
     b.className = 'fiber' + (done ? ' done' : '') + (doneToday ? ' done-today' : '') + (selected && selected.fiber === f.fiber ? ' selected' : '');
     b.textContent = f.fiber;
-    b.onclick = () => {
-      $('fiber').value = f.fiber;
-      selectFiber(f);
-    };
+    b.onclick = () => { $('fiber').value = f.fiber; selectFiber(f); };
     box.appendChild(b);
   });
 }
 
 function selectFiber(f) {
   if (!f) return;
-  selected = f;
-  renderFibers(fibers);
+  selected = f; renderFibers(fibers);
   const autoRoute = f.routeName || buildFallbackRouteName_(f);
-  populateRouteSelect(routeNames, autoRoute);
-  $('routeName').disabled = false;
+  populateRouteSelect(routeNames, autoRoute); $('routeName').disabled = false;
   if (autoRoute) $('routeName').value = autoRoute;
-
-  $('masterInfo').innerHTML = `
-    <strong>ID:</strong> ${f.id || '—'} |
-    <strong>Tên tuyến quy định:</strong> ${autoRoute || '—'} |
-    <strong>Tình trạng:</strong> ${f.state || '—'} |
-    <strong>Kết nối:</strong> ${f.connect || '—'} |
-    <strong>Chuẩn:</strong> ${f.standard || '—'} |
-    <strong>Chiều dài:</strong> ${f.length || '—'} km |
-    <strong>Ghi chú sợi:</strong> ${f.note || '—'}`;
-
-  const canWrite = ['ADMIN', 'MANAGER', 'TECH'].includes(init.user.role);
-  $('saveBtn').disabled = !canWrite;
-  $('addQueueBtn').disabled = !canWrite;
-  call('getLatest', filter(), d => {
-    latest = d;
-    if (d && d.routeName && !f.routeName) {
-      populateRouteSelect(routeNames, d.routeName);
-    }
-    renderLatest(d);
-  });
+  $('masterInfo').innerHTML = `<strong>ID:</strong> ${esc(f.id || '—')} | <strong>Tên tuyến quy định:</strong> ${esc(autoRoute || '—')} | <strong>Tình trạng:</strong> ${esc(f.state || '—')} | <strong>Kết nối:</strong> ${esc(f.connect || '—')} | <strong>Chuẩn:</strong> ${esc(f.standard || '—')} | <strong>Chiều dài:</strong> ${esc(f.length || '—')} km | <strong>Ghi chú sợi:</strong> ${esc(f.note || '—')}`;
+  $('saveBtn').disabled = false; $('addQueueBtn').disabled = false;
+  call('getLatest', filter(), d => { latest = d; if (d && d.routeName && !f.routeName) populateRouteSelect(routeNames, d.routeName); renderLatest(d); });
   loadHistory();
 }
 
 function resetPanels() {
-  $('latest').textContent = 'Chưa chọn sợi.';
-  $('history').textContent = 'Chưa chọn sợi.';
+  $('latest').textContent = 'Chưa chọn sợi.'; $('history').textContent = 'Chưa chọn sợi.';
   $('masterInfo').textContent = 'Vui lòng chọn đủ Trạm -> Tuyến cáp -> Link để xem thông tin.';
 }
 
 function renderLatest(d) {
-  if (!d) {
-    $('latest').textContent = 'Chưa có dữ liệu đo trước đó.';
-    return;
-  }
+  if (!d) { $('latest').textContent = 'Chưa có dữ liệu đo trước đó.'; return; }
   const val = (d.metrics && d.metrics.length) ? d.metrics.map(m => esc(m.value)).join(', ') : '—';
   const routeTxt = d.routeName ? ` &middot; Tuyến quy định: <b>${esc(d.routeName)}</b>` : '';
   $('latest').innerHTML = `<div><b>${new Date(d.time).toLocaleString('vi-VN')}</b> &middot; Người đo: ${esc(d.email || '')} &middot; Lý do: <b>${esc(d.reason || 'Đo bảo dưỡng')}</b>${routeTxt}</div><div style="margin-top:6px;font-size:16px;"><b>Giá trị:</b> ${val}</div>`;
@@ -698,57 +621,31 @@ function renderLatest(d) {
 function compare(newVal, oldM) {
   if (!oldM || !oldM.length) return '<div class="muted" style="margin-top:8px;">Chưa có lần đo trước để so sánh.</div>';
   const oldVal = oldM[0].value;
-  let a = Number(String(oldVal).replace(',', '.'));
-  let b = Number(String(newVal).replace(',', '.'));
+  let a = Number(String(oldVal).replace(',', '.')), b = Number(String(newVal).replace(',', '.'));
   let diff = Number.isFinite(a) && Number.isFinite(b) ? b - a : null;
   let s = diff === null ? 'Không tính được' : (diff > 0 ? '+' : '') + diff.toFixed(3);
-  return `<table style="margin-top:12px;">
-    <tr><th>Lần trước</th><th>Lần mới</th><th>Chênh lệch</th></tr>
-    <tr>
-      <td>${esc(oldVal)}</td>
-      <td>${esc(newVal)}</td>
-      <td class="${diff > 0 ? 'delta-up' : diff < 0 ? 'delta-down' : ''}">${esc(s)}</td>
-    </tr>
-  </table>`;
+  return `<table style="margin-top:12px;"><tr><th>Lần trước</th><th>Lần mới</th><th>Chênh lệch</th></tr><tr><td>${esc(oldVal)}</td><td>${esc(newVal)}</td><td class="${diff > 0 ? 'delta-up' : diff < 0 ? 'delta-down' : ''}">${esc(s)}</td></tr></table>`;
 }
 
 function save() {
-  if (!selected) {
-    msg('Hãy chọn sợi trước khi lưu.', true);
-    return;
-  }
+  if (!selected) { msg('Hãy chọn sợi trước khi lưu.', true); return; }
   const val = $('measureValue').value.trim();
-  if (!val) {
-    msg('Vui lòng nhập hoặc đọc giá trị đo.', true);
-    return;
-  }
+  if (!val) { msg('Vui lòng nhập hoặc đọc giá trị đo.', true); return; }
+  const email = promptEmailIfMissing_();
+  if (!email) return;
   const routeName = $('routeName').value || selected.routeName || buildFallbackRouteName_(selected) || '';
   const measuredAt = $('measureDate').value || nowLocalInputValue_();
   const reason = $('reason').value || 'Đo bảo dưỡng';
   const metrics = [{ name: METRIC_NAME, value: val, unit: '' }];
   const previous = latest;
   $('saveBtn').disabled = true;
-  call('saveMeasurement', { ...filter(), routeName, metrics, measuredAt, reason, note: $('note').value }, r => {
-    msg(r.updated ? 'Đã ghi đè giá trị mới vào ĐO CÁP (cùng ngày, cùng email và cùng lý do đo)!' : 'Đã lưu bản ghi đo mới vào ĐO CÁP!');
-    $('measureValue').value = '';
-    $('note').value = '';
-    $('reason').value = 'Đo bảo dưỡng';
-    $('cameraInput').value = '';
-    $('previewImg').style.display = 'none';
-    $('ocrBtn').disabled = true;
-    $('ocrStatus').textContent = '';
-    photoPayload = null;
+  call('saveMeasurement', { ...filter(), routeName, metrics, measuredAt, reason, note: $('note').value, userEmail: email }, r => {
+    msg(r.updated ? 'Đã ghi đè giá trị mới vào ĐO CÁP!' : 'Đã lưu bản ghi đo mới vào ĐO CÁP!');
+    $('measureValue').value = ''; $('note').value = ''; $('reason').value = 'Đo bảo dưỡng'; $('cameraInput').value = '';
+    $('previewImg').style.display = 'none'; $('ocrBtn').disabled = true; $('ocrStatus').textContent = ''; photoPayload = null;
     setDefaultMeasureDate();
-    call('getLatest', filter(), d => {
-      latest = d;
-      renderLatest(d);
-      $('latest').insertAdjacentHTML('beforeend', compare(val, previous && previous.metrics));
-    });
-    call('getInitData', null, d => {
-      if (d.success) init = d;
-      populateFiberSelect(fibers, selected ? selected.fiber : '');
-      renderFibers(fibers);
-    });
+    call('getLatest', filter(), d => { latest = d; renderLatest(d); $('latest').insertAdjacentHTML('beforeend', compare(val, previous && previous.metrics)); });
+    call('getInitData', null, d => { if (d.success) init = d; populateFiberSelect(fibers, selected ? selected.fiber : ''); renderFibers(fibers); });
     loadHistory();
     $('saveBtn').disabled = false;
   }, () => { $('saveBtn').disabled = false; });
@@ -759,73 +656,36 @@ function loadHistory() {
   call('getHistory', filter(), rows => {
     $('history').innerHTML = rows.length ?
       '<table><tr><th>Thời gian</th><th>Tên tuyến quy định</th><th>Giá trị</th><th>Lý do đo</th><th>Người đo</th><th>Ghi chú</th></tr>' +
-      rows.map(r => {
-        const val = (r.metrics && r.metrics.length) ? r.metrics.map(m => esc(m.value)).join(', ') : '—';
-        return `<tr>
-          <td>${new Date(r.time).toLocaleString('vi-VN')}</td>
-          <td>${esc(r.routeName || selected.routeName || buildFallbackRouteName_(selected) || '—')}</td>
-          <td><b>${val}</b></td>
-          <td>${esc(r.reason || 'Đo bảo dưỡng')}</td>
-          <td>${esc(r.email || '')}</td>
-          <td>${esc(r.note || '')}</td>
-        </tr>`;
-      }).join('') + '</table>' :
+      rows.map(r => `<tr><td>${new Date(r.time).toLocaleString('vi-VN')}</td><td>${esc(r.routeName || selected.routeName || buildFallbackRouteName_(selected) || '—')}</td><td><b>${esc((r.metrics && r.metrics[0] && r.metrics[0].value) || '—')}</b></td><td>${esc(r.reason || 'Đo bảo dưỡng')}</td><td>${esc(r.email || '')}</td><td>${esc(r.note || '')}</td></tr>`).join('') + '</table>' :
       'Chưa có lịch sử đo cho sợi này.';
   });
 }
 
 $('stStation').onchange = () => {
-  opts($('stType'), [], '-- Tất cả loại cáp --');
-  $('stType').disabled = !$('stStation').value;
-  if ($('stStation').value) {
-    call('getOptions', { station: $('stStation').value }, d => {
-      opts($('stType'), d.types, '-- Tất cả loại cáp --');
-    });
-  }
+  opts($('stType'), [], '-- Tất cả loại cáp --'); $('stType').disabled = !$('stStation').value;
+  if ($('stStation').value) call('getOptions', { station: $('stStation').value }, d => opts($('stType'), d.types, '-- Tất cả loại cáp --'));
 };
 
 function statsFilter_() {
-  return {
-    station: $('stStation').value,
-    type: $('stType').value,
-    fromDate: $('stFrom').value,
-    toDate: $('stTo').value
-  };
+  return { station: $('stStation').value, type: $('stType').value, fromDate: $('stFrom').value, toDate: $('stTo').value };
 }
 
 function runMaintenanceStats() {
   call('getMaintenanceStats', statsFilter_(), res => {
-    const sum = $('stSummary');
-    sum.style.display = 'grid';
-    sum.innerHTML = `
-      <div class="stat-card"><div class="k">Tổng lượt đo BD</div><div class="v">${res.totalRecords}</div></div>
-      <div class="stat-card"><div class="k">Số sợi đã đo</div><div class="v">${res.uniqueFibers}</div></div>
-      <div class="stat-card"><div class="k">Giá trị TB</div><div class="v">${res.avgValue ?? '—'}</div></div>
-      <div class="stat-card"><div class="k">Nhỏ nhất</div><div class="v">${res.minValue ?? '—'}</div></div>
-      <div class="stat-card"><div class="k">Lớn nhất</div><div class="v">${res.maxValue ?? '—'}</div></div>`;
-
+    const sum = $('stSummary'); sum.style.display = 'grid';
+    sum.innerHTML = `<div class="stat-card"><div class="k">Tổng lượt đo BD</div><div class="v">${res.totalRecords}</div></div><div class="stat-card"><div class="k">Số sợi đã đo</div><div class="v">${res.uniqueFibers}</div></div><div class="stat-card"><div class="k">Giá trị TB</div><div class="v">${res.avgValue ?? '—'}</div></div><div class="stat-card"><div class="k">Nhỏ nhất</div><div class="v">${res.minValue ?? '—'}</div></div><div class="stat-card"><div class="k">Lớn nhất</div><div class="v">${res.maxValue ?? '—'}</div></div>`;
     $('stTable').innerHTML = res.rows.length ?
       '<table><tr><th>Thời gian</th><th>Trạm</th><th>Loại cáp</th><th>Link</th><th>Sợi</th><th>Tên tuyến quy định</th><th>Giá trị</th><th>Người đo</th><th>Ghi chú</th></tr>' +
-      res.rows.map(r => `<tr>
-        <td>${r.time ? new Date(r.time).toLocaleString('vi-VN') : '—'}</td>
-        <td>${esc(r.station)}</td>
-        <td>${esc(r.type)}</td>
-        <td>${esc(r.link)}</td>
-        <td><b>${esc(r.fiber)}</b></td>
-        <td>${esc(r.routeName || '—')}</td>
-        <td><b>${esc(r.value)}</b></td>
-        <td>${esc(r.email || r.actor || '')}</td>
-        <td>${esc(r.note || '')}</td>
-      </tr>`).join('') + '</table>' :
+      res.rows.map(r => `<tr><td>${r.time ? new Date(r.time).toLocaleString('vi-VN') : '—'}</td><td>${esc(r.station)}</td><td>${esc(r.type)}</td><td>${esc(r.link)}</td><td><b>${esc(r.fiber)}</b></td><td>${esc(r.routeName || '—')}</td><td><b>${esc(r.value)}</b></td><td>${esc(r.email || r.actor || '')}</td><td>${esc(r.note || '')}</td></tr>`).join('') + '</table>' :
       '<div class="muted">Không có dữ liệu đo bảo dưỡng khớp bộ lọc.</div>';
   });
 }
 
 function exportMaintenance() {
-  call('exportMaintenanceToSheet', statsFilter_(), res => {
-    const st = $('stStatus');
-    st.style.display = 'block';
-    st.className = 'status status-success';
+  const email = promptEmailIfMissing_();
+  if (!email) return;
+  call('exportMaintenanceToSheet', { ...statsFilter_(), userEmail: email }, res => {
+    const st = $('stStatus'); st.style.display = 'block'; st.className = 'status status-success';
     st.innerHTML = `Đã xuất ${res.count} dòng sang sheet <b>${esc(res.sheetName)}</b>.`;
   });
 }
