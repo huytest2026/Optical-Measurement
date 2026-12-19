@@ -218,6 +218,7 @@ let init = null, fibers = [], routeNames = [], selected = null, latest = null, p
 let queueItems = [];
 const API_URL = 'https://script.google.com/macros/s/AKfycbyEC40Tj7PioXB9N7KJiHOUhFlJvRZIzfgSK07sIn4v0Q50gTUYFYHPhOi7fFIcsu-yPA/exec';
 const EMAIL_KEY = 'fiber_measure_user_email_v1';
+const NAME_KEY = 'fiber_measure_user_name_v1';
 const QUEUE_KEY = 'fiber_measure_queue_v1';
 const METRIC_NAME = 'Giá trị đo';
 const $ = id => document.getElementById(id);
@@ -228,6 +229,31 @@ function getUserEmail_() {
 
 function setUserEmail_(email) {
   try { localStorage.setItem(EMAIL_KEY, String(email || '').trim()); } catch (e) {}
+}
+
+function getUserName_() {
+  try { return (localStorage.getItem(NAME_KEY) || '').trim(); } catch (e) { return ''; }
+}
+
+function setUserName_(name) {
+  try { localStorage.setItem(NAME_KEY, String(name || '').trim()); } catch (e) {}
+}
+
+function getActorDisplay_(userObj = null) {
+  const u = userObj || (init && init.user) || {};
+  const email = u.email || getUserEmail_() || '';
+  const name = u.name || u.fullName || u.hoTen || getUserName_() || (email ? email.split('@')[0] : '');
+  return { email, name };
+}
+
+function renderUserBanner(d) {
+  const savedEmail = getUserEmail_();
+  const actor = getActorDisplay_(d && d.user);
+  const displayEmail = actor.email || savedEmail || 'Chưa nhập email';
+  const accountLabel = actor.name
+    ? `${esc(actor.name)} (${esc(displayEmail)})`
+    : esc(displayEmail);
+  $('userLine').innerHTML = `<b>Người thực hiện:</b> ${accountLabel} &middot; <b>Quyền:</b> ${esc((d && d.user && d.user.role) || '—')} &middot; <b>Bảng nguồn:</b> ${esc(d.sheetName)} &middot; <b>Ghi vào:</b> ${esc(d.targetSheet)} (${d.totalFibers} sợi) <button type="button" class="secondary mini-btn" onclick="changeEmail()">Đổi tài khoản</button>`;
 }
 
 function switchTab(tab) {
@@ -255,13 +281,16 @@ function isMeasuredToday_(key) {
 
 function call(fn, arg, ok, onErr) {
   const payload = Object.assign({}, arg || {});
-  const userEmail = payload.userEmail || getUserEmail_() || (init && init.user && init.user.email) || '';
+  const actor = getActorDisplay_();
+  const userEmail = payload.userEmail || actor.email || '';
+  const userName = payload.userName || actor.name || '';
   delete payload.userEmail;
+  delete payload.userName;
 
   fetch(API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: fn, payload, userEmail })
+    body: JSON.stringify({ action: fn, payload, userEmail, userName })
   })
     .then(async res => {
       const text = await res.text();
@@ -466,26 +495,32 @@ function clearQueue() { queueItems = []; syncQueueStorage(); }
 
 function saveBatch() {
   if (!queueItems.length) return;
-  const email = promptEmailIfMissing_();
-  if (!email) return;
+  const actor = promptActorIfMissing_();
+  if (!actor.email) return;
   $('saveBatchBtn').disabled = true;
-  call('saveMeasurementsBatch', { items: queueItems, userEmail: email }, res => {
+  call('saveMeasurementsBatch', { items: queueItems, userEmail: actor.email, userName: actor.name }, res => {
     const okList = Array.isArray(res) ? res : (res.results || []);
     msg(`Đã lưu thành công ${okList.length || queueItems.length} bản ghi từ danh sách tạm vào ĐO CÁP!`);
     clearQueue();
-    call('getInitData', null, d => { if (d.success) init = d; populateFiberSelect(fibers, selected ? selected.fiber : ''); renderFibers(fibers); });
+    call('getInitData', null, d => { if (d.success) { init = d; renderUserBanner(d); } populateFiberSelect(fibers, selected ? selected.fiber : ''); renderFibers(fibers); });
     if (selected) loadHistory();
   }, () => { $('saveBatchBtn').disabled = false; });
 }
 
-function promptEmailIfMissing_() {
-  let email = getUserEmail_() || (init && init.user && init.user.email) || '';
+function promptActorIfMissing_() {
+  const current = getActorDisplay_();
+  let email = current.email;
+  let name = getUserName_() || ((init && init.user && (init.user.name || init.user.fullName || init.user.hoTen)) || '');
   if (!email) {
     email = (window.prompt('Nhập Useremail (đã cấp quyền trong PHAN_QUYEN) để lưu:') || '').trim();
     if (email) setUserEmail_(email);
   }
+  if (email && !name) {
+    name = (window.prompt('Nhập Họ tên người thực hiện (để hiển thị):', '') || '').trim();
+    if (name) setUserName_(name);
+  }
   if (!email) msg('Cần nhập Useremail để ghi dữ liệu vào Google Sheets.', true);
-  return email;
+  return { email, name: name || (email ? email.split('@')[0] : '') };
 }
 
 function boot() {
@@ -498,13 +533,15 @@ function boot() {
       return;
     }
     init = d;
-    const savedEmail = getUserEmail_();
-    const displayEmail = d.user.email || savedEmail || 'Chưa nhập email';
-    $('userLine').innerHTML = `<b>Tài khoản:</b> ${esc(displayEmail)} &middot; <b>Quyền:</b> ${esc(d.user.role)} &middot; <b>Bảng nguồn:</b> ${esc(d.sheetName)} &middot; <b>Ghi vào:</b> ${esc(d.targetSheet)} (${d.totalFibers} sợi) <button type="button" class="secondary mini-btn" onclick="changeEmail()">Đổi email</button>`;
+    if (d.user && (d.user.name || d.user.fullName || d.user.hoTen)) {
+      setUserName_(d.user.name || d.user.fullName || d.user.hoTen);
+    }
+    renderUserBanner(d);
     opts($('station'), d.stations, '-- Chọn trạm --');
     opts($('stStation'), d.stations, '-- Tất cả trạm --');
     populateRouteSelect(d.allRouteNames || [], '');
     $('routeName').disabled = true;
+    const savedEmail = getUserEmail_();
     const canWrite = ['ADMIN', 'MANAGER', 'TECH'].includes(d.user.role) || Boolean(savedEmail);
     $('saveBtn').disabled = !canWrite;
     $('addQueueBtn').disabled = !canWrite;
@@ -515,8 +552,12 @@ function boot() {
 }
 
 function changeEmail() {
-  const next = (window.prompt('Nhập Useremail:', getUserEmail_()) || '').trim();
-  if (next) { setUserEmail_(next); boot(); }
+  const nextEmail = (window.prompt('Nhập Useremail:', getUserEmail_()) || '').trim();
+  if (!nextEmail) return;
+  const nextName = (window.prompt('Nhập Họ tên người thực hiện:', getUserName_()) || '').trim();
+  setUserEmail_(nextEmail);
+  if (nextName) setUserName_(nextName);
+  boot();
 }
 
 function handlePhoto(event) {
@@ -614,8 +655,9 @@ function resetPanels() {
 function renderLatest(d) {
   if (!d) { $('latest').textContent = 'Chưa có dữ liệu đo trước đó.'; return; }
   const val = (d.metrics && d.metrics.length) ? d.metrics.map(m => esc(m.value)).join(', ') : '—';
+  const actor = esc(d.actorName || d.userName || d.email || '');
   const routeTxt = d.routeName ? ` &middot; Tuyến quy định: <b>${esc(d.routeName)}</b>` : '';
-  $('latest').innerHTML = `<div><b>${new Date(d.time).toLocaleString('vi-VN')}</b> &middot; Người đo: ${esc(d.email || '')} &middot; Lý do: <b>${esc(d.reason || 'Đo bảo dưỡng')}</b>${routeTxt}</div><div style="margin-top:6px;font-size:16px;"><b>Giá trị:</b> ${val}</div>`;
+  $('latest').innerHTML = `<div><b>${new Date(d.time).toLocaleString('vi-VN')}</b> &middot; Người đo: ${actor} &middot; Lý do: <b>${esc(d.reason || 'Đo bảo dưỡng')}</b>${routeTxt}</div><div style="margin-top:6px;font-size:16px;"><b>Giá trị:</b> ${val}</div>`;
 }
 
 function compare(newVal, oldM) {
@@ -631,21 +673,21 @@ function save() {
   if (!selected) { msg('Hãy chọn sợi trước khi lưu.', true); return; }
   const val = $('measureValue').value.trim();
   if (!val) { msg('Vui lòng nhập hoặc đọc giá trị đo.', true); return; }
-  const email = promptEmailIfMissing_();
-  if (!email) return;
+  const actor = promptActorIfMissing_();
+  if (!actor.email) return;
   const routeName = $('routeName').value || selected.routeName || buildFallbackRouteName_(selected) || '';
   const measuredAt = $('measureDate').value || nowLocalInputValue_();
   const reason = $('reason').value || 'Đo bảo dưỡng';
   const metrics = [{ name: METRIC_NAME, value: val, unit: '' }];
   const previous = latest;
   $('saveBtn').disabled = true;
-  call('saveMeasurement', { ...filter(), routeName, metrics, measuredAt, reason, note: $('note').value, userEmail: email }, r => {
+  call('saveMeasurement', { ...filter(), routeName, metrics, measuredAt, reason, note: $('note').value, userEmail: actor.email, userName: actor.name }, r => {
     msg(r.updated ? 'Đã ghi đè giá trị mới vào ĐO CÁP!' : 'Đã lưu bản ghi đo mới vào ĐO CÁP!');
     $('measureValue').value = ''; $('note').value = ''; $('reason').value = 'Đo bảo dưỡng'; $('cameraInput').value = '';
     $('previewImg').style.display = 'none'; $('ocrBtn').disabled = true; $('ocrStatus').textContent = ''; photoPayload = null;
     setDefaultMeasureDate();
     call('getLatest', filter(), d => { latest = d; renderLatest(d); $('latest').insertAdjacentHTML('beforeend', compare(val, previous && previous.metrics)); });
-    call('getInitData', null, d => { if (d.success) init = d; populateFiberSelect(fibers, selected ? selected.fiber : ''); renderFibers(fibers); });
+    call('getInitData', null, d => { if (d.success) { init = d; renderUserBanner(d); } populateFiberSelect(fibers, selected ? selected.fiber : ''); renderFibers(fibers); });
     loadHistory();
     $('saveBtn').disabled = false;
   }, () => { $('saveBtn').disabled = false; });
@@ -656,7 +698,7 @@ function loadHistory() {
   call('getHistory', filter(), rows => {
     $('history').innerHTML = rows.length ?
       '<table><tr><th>Thời gian</th><th>Tên tuyến quy định</th><th>Giá trị</th><th>Lý do đo</th><th>Người đo</th><th>Ghi chú</th></tr>' +
-      rows.map(r => `<tr><td>${new Date(r.time).toLocaleString('vi-VN')}</td><td>${esc(r.routeName || selected.routeName || buildFallbackRouteName_(selected) || '—')}</td><td><b>${esc((r.metrics && r.metrics[0] && r.metrics[0].value) || '—')}</b></td><td>${esc(r.reason || 'Đo bảo dưỡng')}</td><td>${esc(r.email || '')}</td><td>${esc(r.note || '')}</td></tr>`).join('') + '</table>' :
+      rows.map(r => `<tr><td>${new Date(r.time).toLocaleString('vi-VN')}</td><td>${esc(r.routeName || selected.routeName || buildFallbackRouteName_(selected) || '—')}</td><td><b>${esc((r.metrics && r.metrics[0] && r.metrics[0].value) || '—')}</b></td><td>${esc(r.reason || 'Đo bảo dưỡng')}</td><td>${esc(r.actorName || r.userName || r.email || '')}</td><td>${esc(r.note || '')}</td></tr>`).join('') + '</table>' :
       'Chưa có lịch sử đo cho sợi này.';
   });
 }
@@ -676,15 +718,15 @@ function runMaintenanceStats() {
     sum.innerHTML = `<div class="stat-card"><div class="k">Tổng lượt đo BD</div><div class="v">${res.totalRecords}</div></div><div class="stat-card"><div class="k">Số sợi đã đo</div><div class="v">${res.uniqueFibers}</div></div><div class="stat-card"><div class="k">Giá trị TB</div><div class="v">${res.avgValue ?? '—'}</div></div><div class="stat-card"><div class="k">Nhỏ nhất</div><div class="v">${res.minValue ?? '—'}</div></div><div class="stat-card"><div class="k">Lớn nhất</div><div class="v">${res.maxValue ?? '—'}</div></div>`;
     $('stTable').innerHTML = res.rows.length ?
       '<table><tr><th>Thời gian</th><th>Trạm</th><th>Loại cáp</th><th>Link</th><th>Sợi</th><th>Tên tuyến quy định</th><th>Giá trị</th><th>Người đo</th><th>Ghi chú</th></tr>' +
-      res.rows.map(r => `<tr><td>${r.time ? new Date(r.time).toLocaleString('vi-VN') : '—'}</td><td>${esc(r.station)}</td><td>${esc(r.type)}</td><td>${esc(r.link)}</td><td><b>${esc(r.fiber)}</b></td><td>${esc(r.routeName || '—')}</td><td><b>${esc(r.value)}</b></td><td>${esc(r.email || r.actor || '')}</td><td>${esc(r.note || '')}</td></tr>`).join('') + '</table>' :
+      res.rows.map(r => `<tr><td>${r.time ? new Date(r.time).toLocaleString('vi-VN') : '—'}</td><td>${esc(r.station)}</td><td>${esc(r.type)}</td><td>${esc(r.link)}</td><td><b>${esc(r.fiber)}</b></td><td>${esc(r.routeName || '—')}</td><td><b>${esc(r.value)}</b></td><td>${esc(r.actorName || r.email || r.actor || '')}</td><td>${esc(r.note || '')}</td></tr>`).join('') + '</table>' :
       '<div class="muted">Không có dữ liệu đo bảo dưỡng khớp bộ lọc.</div>';
   });
 }
 
 function exportMaintenance() {
-  const email = promptEmailIfMissing_();
-  if (!email) return;
-  call('exportMaintenanceToSheet', { ...statsFilter_(), userEmail: email }, res => {
+  const actor = promptActorIfMissing_();
+  if (!actor.email) return;
+  call('exportMaintenanceToSheet', { ...statsFilter_(), userEmail: actor.email, userName: actor.name }, res => {
     const st = $('stStatus'); st.style.display = 'block'; st.className = 'status status-success';
     st.innerHTML = `Đã xuất ${res.count} dòng sang sheet <b>${esc(res.sheetName)}</b>.`;
   });
